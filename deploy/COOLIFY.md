@@ -50,8 +50,9 @@ placeholders. Values are runtime settings, not Docker build arguments.
 - The Pterodactyl settings are used by account linking and resource stats. Its
   Client API user needs access to the Minecraft server and file-read-content
   permission. Use the Panel's short eight-character server ID.
-- The Compose stack maps `PLAN_API_*` to the bot's `PLAYER_ANALYTICS_*` settings.
-  The bot and API therefore use the same Plan account.
+- The bot and API both use `PLAN_API_URL`, `PLAN_API_USERNAME`, and
+  `PLAN_API_PASSWORD`, including when run locally. The Compose stack passes those
+  names directly to both services so they use the same Plan account.
 - `PLUGIN_UPDATES_CHANNEL_ID` enables hourly plugin alerts. Leave it blank for
   manual checks only. `GITHUB_TOKEN` is optional for the bot's release checks and
   is separate from the GitHub Actions token.

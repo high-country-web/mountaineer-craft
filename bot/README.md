@@ -1,8 +1,15 @@
 # Mountaineer Helper
 
 Copy `example.env` to `.env`, configure the Discord and Plan credentials, and install
-the dependencies in this directory. `PLAYER_ANALYTICS_URL` must be the Plan origin
+the dependencies in this directory. `PLAN_API_URL` must be the Plan origin
 (for example, `https://analytics.mountaineercraft.net`), not its login or player page.
+
+Use `PLAN_API_URL`, `PLAN_API_USERNAME`, and `PLAN_API_PASSWORD` both locally and
+in Coolify; these are also the backend's Plan settings. The bot still accepts the
+older `PLAYER_ANALYTICS_URL`, `PLAYER_ANALYTICS_USERNAME`, and
+`PLAYER_ANALYTICS_PASSWORD` names as fallbacks when the corresponding `PLAN_API_*`
+variable is absent. If both are present, `PLAN_API_*` takes precedence. Startup
+errors list the canonical names for missing or blank settings.
 
 ```sh
 npm install
@@ -28,8 +35,10 @@ role must sit above Request Alerts to assign/remove it.
 offering member's identity so they can arrange a trade in-game or by DM. It does
 not grant chat access. Repeat notifications from the same member have a
 five-minute cooldown (reset on bot restart). The requester or staff can mark a
-request fulfilled/closed; its buttons are disabled and the requester can no
-longer chat there. Closed channels remain readable for staff to remove later.
+request fulfilled/closed using **Close & delete request**, which deletes its
+channel and messages immediately. If deletion fails, the request stays open so
+staff can fix the bot's permissions and retry. Previously closed channels are
+not automatically deleted.
 Each member can have one open request; channel topics preserve ownership and
 open/closed status across restarts. Do not manually change those topics.
 

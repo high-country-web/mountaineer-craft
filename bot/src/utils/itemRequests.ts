@@ -81,18 +81,13 @@ export function requestPermissions(
   ];
 }
 
-function requestButtons(disabled = false) {
+function requestButtons() {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(offerId)
-      .setLabel("I have this")
-      .setStyle(ButtonStyle.Primary)
-      .setDisabled(disabled),
+    new ButtonBuilder().setCustomId(offerId).setLabel("I have this").setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(closeId)
-      .setLabel("Mark fulfilled / Close request")
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(disabled),
+      .setLabel("Close & delete request")
+      .setStyle(ButtonStyle.Danger),
   );
 }
 
@@ -125,7 +120,8 @@ export async function deployRequestPanel(client: Client) {
         .setDescription(
           "Need dirt, string, or another item? Click **Create a request** and tell us what you need.\n\n" +
             "Your request gets its own public channel. Only you and staff can chat there. " +
-            "Anyone with the item can click **I have this** to let you know, then arrange the trade in-game or by DM.\n\n" +
+            "Anyone with the item can click **I have this** to let you know, then arrange the trade in-game or by DM. " +
+            "When you're done, closing the request deletes its channel.\n\n" +
             `Want to help? Opt into <@&${requestsRoleId}> in the role signup channel to hear about new requests.`,
         )
         .setColor(0xffb81c),
@@ -264,7 +260,7 @@ export async function handleRequestInteraction(interaction: Interaction): Promis
               .setTitle("Item request")
               .setColor(0xffb81c)
               .setDescription(
-                `**Requested by:** <@${interaction.user.id}>\n**Looking for:** ${escapeMarkdown(item)}\n\n${escapeMarkdown(details) || "No additional details."}\n\nIf you have the item this user is looking for, click **I have this** below. The bot will notify the requester here. Arrange the trade in-game or by DM. Only the requester and staff can chat here.`,
+                `**Requested by:** <@${interaction.user.id}>\n**Looking for:** ${escapeMarkdown(item)}\n\n${escapeMarkdown(details) || "No additional details."}\n\nIf you have the item this user is looking for, click **I have this** below. The bot will notify the requester here. Arrange the trade in-game or by DM. Only the requester and staff can chat here. Closing this request deletes its channel.`,
               ),
           ],
           components: [requestButtons()],
@@ -295,6 +291,8 @@ export async function handleRequestInteraction(interaction: Interaction): Promis
     if (
       !channel ||
       channel.type !== ChannelType.GuildText ||
+      channel.parentId !== requestSettings.categoryId ||
+      channel.id === requestSettings.channelId ||
       !match ||
       interaction.message.author.id !== interaction.client.user.id
     ) {
@@ -340,14 +338,12 @@ export async function handleRequestInteraction(interaction: Interaction): Promis
         await interaction.editReply("Only the requester or staff can close this request.");
         return true;
       }
-      await channel.permissionOverwrites.edit(ownerId, { SendMessages: false });
-      await channel.setTopic(requestTopic(ownerId, true));
-      await interaction.message.edit({ components: [requestButtons(true)] });
-      await channel.send({
-        content: `Request closed by <@${interaction.user.id}>.`,
-        allowedMentions: { parse: [] },
-      });
-      await interaction.editReply("Request closed. You can now create another request.");
+      await interaction.editReply("Closing this request and deleting its channel...");
+      await channel.delete(`Item request closed by ${interaction.user.id}`);
+      // The interaction's channel no longer exists; do not send or edit messages after deletion.
+      for (const key of offerCooldowns.keys()) {
+        if (key.startsWith(`${channel.id}:`)) offerCooldowns.delete(key);
+      }
     }
   } catch (error) {
     Logger.error(`Item request action failed: ${error}`);

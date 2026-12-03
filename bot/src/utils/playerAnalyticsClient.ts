@@ -9,9 +9,9 @@ export class PlayerAnalyticsClient {
   private cookie: string | null = null;
   private loginPromise: Promise<void> | null = null;
 
-  private baseUrl = config.PLAYER_ANALYTICS_URL!.replace(/\/+$/, "");
-  private user = config.PLAYER_ANALYTICS_USERNAME!;
-  private password = config.PLAYER_ANALYTICS_PASSWORD!;
+  private baseUrl = config.PLAN_API_URL.replace(/\/+$/, "");
+  private user = config.PLAN_API_USERNAME;
+  private password = config.PLAN_API_PASSWORD;
 
   private async fetch(endpoint: string, options: RequestInit = {}): Promise<Response> {
     try {

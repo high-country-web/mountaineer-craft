@@ -7,9 +7,6 @@ const {
   DISCORD_CLIENT_ID,
   DISCORD_GUILD_ID,
   DISCORD_LOG_WEBHOOK_URL,
-  PLAYER_ANALYTICS_URL,
-  PLAYER_ANALYTICS_USERNAME,
-  PLAYER_ANALYTICS_PASSWORD,
   GITHUB_TOKEN,
   PLAN_SERVER_ID,
 } = process.env;
@@ -19,9 +16,10 @@ const required = {
   DISCORD_CLIENT_ID,
   DISCORD_GUILD_ID,
   DISCORD_LOG_WEBHOOK_URL,
-  PLAYER_ANALYTICS_URL,
-  PLAYER_ANALYTICS_USERNAME,
-  PLAYER_ANALYTICS_PASSWORD,
+  // Keep existing local environments working while using the shared Plan names.
+  PLAN_API_URL: process.env.PLAN_API_URL ?? process.env.PLAYER_ANALYTICS_URL,
+  PLAN_API_USERNAME: process.env.PLAN_API_USERNAME ?? process.env.PLAYER_ANALYTICS_USERNAME,
+  PLAN_API_PASSWORD: process.env.PLAN_API_PASSWORD ?? process.env.PLAYER_ANALYTICS_PASSWORD,
 };
 
 function validateRequired<T extends Record<string, string | undefined>>(
