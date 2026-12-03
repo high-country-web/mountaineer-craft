@@ -22,8 +22,9 @@ npm start
 On startup the bot posts or updates the **Create a request** embed in
 `1577920794007179434`. The form asks for the item/quantity and optional trade
 details. Requests are regular text channels in category `1577921080415486157`.
-Everyone can read them; only the requester and staff role `1475316727943270562`
-can chat (server administrators also bypass Discord channel restrictions).
+Everyone can read them; the requester, staff role `1475316727943270562`, and
+members who click **I have this** can chat (server administrators also bypass
+Discord channel restrictions).
 Thread creation is disabled to keep responses in the intended flow.
 
 The bot pins the request and pings Request Alerts role `1577920663589621780` once
@@ -31,10 +32,11 @@ the request is ready. Members toggle **Request Alerts** through the existing rol
 signup panel, using its existing Minecraft verification requirement. The bot's
 role must sit above Request Alerts to assign/remove it.
 
-**I have this** posts a notification mentioning only the requester, with the
-offering member's identity so they can arrange a trade in-game or by DM. It does
-not grant chat access. Repeat notifications from the same member have a
-five-minute cooldown (reset on bot restart). The requester or staff can mark a
+**I have this** grants the offering member chat access in that request channel
+and posts a notification mentioning only the requester. They can then arrange
+the trade together in the channel. Chat access persists across bot restarts.
+Repeat notifications from the same member have a five-minute cooldown (reset
+on bot restart); this does not prevent chat access. The requester or staff can mark a
 request fulfilled/closed using **Close & delete request**, which deletes its
 channel and messages immediately. If deletion fails, the request stays open so
 staff can fix the bot's permissions and retry. Previously closed channels are

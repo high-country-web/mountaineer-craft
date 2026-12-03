@@ -119,8 +119,8 @@ export async function deployRequestPanel(client: Client) {
         .setTitle("Looking for something in-game?")
         .setDescription(
           "Need dirt, string, or another item? Click **Create a request** and tell us what you need.\n\n" +
-            "Your request gets its own public channel. Only you and staff can chat there. " +
-            "Anyone with the item can click **I have this** to let you know, then arrange the trade in-game or by DM. " +
+            "Your request gets its own public channel. You and staff can chat there. " +
+            "Anyone with the item can click **I have this** to join the chat and arrange the trade with you. " +
             "When you're done, closing the request deletes its channel.\n\n" +
             `Want to help? Opt into <@&${requestsRoleId}> in the role signup channel to hear about new requests.`,
         )
@@ -260,7 +260,7 @@ export async function handleRequestInteraction(interaction: Interaction): Promis
               .setTitle("Item request")
               .setColor(0xffb81c)
               .setDescription(
-                `**Requested by:** <@${interaction.user.id}>\n**Looking for:** ${escapeMarkdown(item)}\n\n${escapeMarkdown(details) || "No additional details."}\n\nIf you have the item this user is looking for, click **I have this** below. The bot will notify the requester here. Arrange the trade in-game or by DM. Only the requester and staff can chat here. Closing this request deletes its channel.`,
+                `**Requested by:** <@${interaction.user.id}>\n**Looking for:** ${escapeMarkdown(item)}\n\n${escapeMarkdown(details) || "No additional details."}\n\nIf you have the item this user is looking for, click **I have this** below to get chat access and notify the requester. The requester, staff, and members who offer the item can chat here to arrange the trade. Closing this request deletes its channel.`,
               ),
           ],
           components: [requestButtons()],
@@ -314,19 +314,24 @@ export async function handleRequestInteraction(interaction: Interaction): Promis
       const key = `${channel.id}:${interaction.user.id}`;
       const now = Date.now();
       for (const [entry, expiry] of offerCooldowns) if (expiry <= now) offerCooldowns.delete(entry);
+      await channel.permissionOverwrites.edit(interaction.user.id, {
+        ViewChannel: true,
+        ReadMessageHistory: true,
+        SendMessages: true,
+      });
       if (offerCooldowns.has(key)) {
         await interaction.editReply(
-          "You have already notified the requester. Please wait five minutes before trying again.",
+          "You can chat in this channel. The requester has already been notified; please wait five minutes before notifying them again.",
         );
         return true;
       }
       await channel.send({
-        content: `<@${ownerId}>, <@${interaction.user.id}> has the item you requested! Please contact them in-game or by DM to arrange the trade.`,
+        content: `<@${ownerId}>, <@${interaction.user.id}> has the item you requested and can now chat here! You can arrange the trade in this channel.`,
         allowedMentions: { users: [ownerId], roles: [] },
       });
       offerCooldowns.set(key, now + 5 * 60_000);
       await interaction.editReply(
-        "The requester has been notified. You can arrange the trade in-game or by DM.",
+        "You can now chat in this channel to arrange the trade. The requester has been notified.",
       );
     } else if (interaction.customId === closeId) {
       const member = await guild.members.fetch(interaction.user.id);
