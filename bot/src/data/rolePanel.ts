@@ -4,6 +4,11 @@ export const rolePanel = {
 
   roles: [
     {
+      label: "Request Alerts",
+      roleId: "1577920663589621780",
+      customId: "requests_role",
+    },
+    {
       label: "Updates",
       roleId: "1478960768341774387",
       customId: "updates_role",

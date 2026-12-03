@@ -1,10 +1,4 @@
-import {
-  REST,
-  Routes,
-  Interaction,
-  MessageFlags,
-  PermissionFlagsBits,
-} from "discord.js";
+import { REST, Routes, Interaction, MessageFlags, PermissionFlagsBits } from "discord.js";
 
 import fs from "fs";
 import path from "path";
@@ -22,6 +16,7 @@ import {
   pluginUpdateRefreshButtonId,
 } from "./utils/pluginUpdateEmbeds.js";
 import { runPluginCheck } from "./utils/pluginUpdates.js";
+import { handleRequestInteraction } from "./utils/itemRequests.js";
 
 Logger.start();
 
@@ -74,6 +69,8 @@ const start = async () => {
   // Handle interactions
   client.on("interactionCreate", async (interaction: Interaction) => {
     if (!interaction.guild) return;
+
+    if (await handleRequestInteraction(interaction)) return;
 
     // BUTTON INTERACTIONS
     if (interaction.isButton()) {

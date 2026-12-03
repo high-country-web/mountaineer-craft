@@ -5,6 +5,7 @@ import { loadData, updateRulesMessage } from "../utils/rulesEmbed.js";
 import chalk from "chalk";
 import { loadJobs } from "../utils/jobLoader.js";
 import Logger from "../utils/logger.js";
+import { deployRequestPanel } from "../utils/itemRequests.js";
 
 export default {
   name: Events.ClientReady,
@@ -13,6 +14,12 @@ export default {
     console.log(chalk.green.bold(`[Mountaineer Helper] Bot is up and ready to go!`));
 
     await deployRolePanel(client);
+
+    try {
+      await deployRequestPanel(client);
+    } catch (error) {
+      Logger.error(`Failed to deploy request panel: ${error}`);
+    }
 
     const data = loadData();
     try {

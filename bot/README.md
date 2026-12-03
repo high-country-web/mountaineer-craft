@@ -10,6 +10,45 @@ npm run build
 npm start
 ```
 
+## In-game item requests
+
+On startup the bot posts or updates the **Create a request** embed in
+`1577920794007179434`. The form asks for the item/quantity and optional trade
+details. Requests are regular text channels in category `1577921080415486157`.
+Everyone can read them; only the requester and staff role `1475316727943270562`
+can chat (server administrators also bypass Discord channel restrictions).
+Thread creation is disabled to keep responses in the intended flow.
+
+The bot pins the request and pings Request Alerts role `1577920663589621780` once
+the request is ready. Members toggle **Request Alerts** through the existing role
+signup panel, using its existing Minecraft verification requirement. The bot's
+role must sit above Request Alerts to assign/remove it.
+
+**I have this** posts a notification mentioning only the requester, with the
+offering member's identity so they can arrange a trade in-game or by DM. It does
+not grant chat access. Repeat notifications from the same member have a
+five-minute cooldown (reset on bot restart). The requester or staff can mark a
+request fulfilled/closed; its buttons are disabled and the requester can no
+longer chat there. Closed channels remain readable for staff to remove later.
+Each member can have one open request; channel topics preserve ownership and
+open/closed status across restarts. Do not manually change those topics.
+
+Give the bot View Channel, Read Message History, Send Messages and Embed Links
+in the entry channel, plus Manage Channels, Manage Roles, Manage Messages,
+Pin Messages and Mention Everyone in the requests category. Mention Everyone
+lets the bot notify the opt-in role even when it is not generally mentionable;
+each request alert explicitly allows only that role. Set the entry channel
+read-only for members so its panel stays easy to find. Keep these channels and
+roles in the bot's configured guild. IDs live in `src/utils/itemRequests.ts` and
+`src/data/rolePanel.ts`.
+
+Build and restart the bot to publish the panels and enable the flow. Local checks:
+
+```sh
+npm run build
+node --import tsx --test tests/itemRequests.test.mjs
+```
+
 ## Plugin update checks
 
 The new `data/plugins.json` tracks the 23 plugins from the current server list.

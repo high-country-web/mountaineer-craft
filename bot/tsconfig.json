@@ -4,7 +4,7 @@
     "module": "ESNext",
     "rootDir": "./src",
     "outDir": "./dist",
-    "moduleResolution": "Node",
+    "moduleResolution": "Bundler",
     "removeComments": true,
     "resolveJsonModule": true,
     "esModuleInterop": true,

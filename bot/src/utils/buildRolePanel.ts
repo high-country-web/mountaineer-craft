@@ -6,7 +6,7 @@ export function buildRolePanel() {
   const embed = new EmbedBuilder()
     .setTitle("🎯 Choose Your Roles")
     .setDescription(
-      "Click a button below to toggle your roles. Roles give you access to channels, annoucements and more!",
+      "Click a button below to toggle your roles. Choose Request Alerts to be notified when someone is looking for an in-game item.",
     )
     .setColor(0xffb81c)
     .setFooter({ text: "You can change your roles anytime!" });
