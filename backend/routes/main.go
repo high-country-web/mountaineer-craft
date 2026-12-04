@@ -52,6 +52,8 @@ func Run() {
 // this way every group of routes can be defined in their own file
 // so this one won't be so messy
 func getRoutes() {
+	billingRoutes(router)
+	adminRoutes(router)
 	main := router.Group("/")
 	mainRoute(main)
 	main.GET("/health", healthRoute)

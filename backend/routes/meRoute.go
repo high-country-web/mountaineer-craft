@@ -80,7 +80,7 @@ func meRoute(me *gin.RouterGroup, directory *playerDirectory) {
 	me.GET("/minecraft", accounts.handler(directory))
 	me.GET("", func(c *gin.Context) {
 		session := c.MustGet("discord_session").(discordSession)
-		c.JSON(http.StatusOK, gin.H{"id": session.User.ID, "username": session.User.Username, "email": session.User.Email, "avatar": session.User.Avatar, "in_guild": true})
+		c.JSON(http.StatusOK, gin.H{"id": session.User.ID, "username": session.User.Username, "email": session.User.Email, "avatar": session.User.Avatar, "in_guild": true, "is_admin": isAdmin(session.User.ID)})
 	})
 }
 

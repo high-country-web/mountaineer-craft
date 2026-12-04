@@ -2,6 +2,138 @@
 
 Copy `example.env` to `.env` and configure the existing Redis and Discord settings.
 
+## Stripe payments and donations
+
+The public website `/support` page offers a $5 USD one-time download unlock and
+separate custom donations ($1–$1,000 USD), either once or monthly. Checkout and
+billing management require the existing Discord sign-in and live guild membership.
+Donations never grant world access. Monthly donations use Stripe subscriptions;
+customers can manage/cancel them using **Manage billing & monthly donations**.
+
+Sandbox billing is additionally restricted to `ADMIN_DISCORD_IDS`, including
+checkout, purchase history/verification, and the portal. This is enforced on the
+backend. With test credentials on the production deployment, visitors and ordinary
+members see payments as coming soon; only the designated administrator sees test
+checkout. Public Stripe configuration contains no credentials, and webhooks remain
+accessible to Stripe with signature verification. Switching to live credentials
+opens donations to signed-in members; download purchases remain blocked until ZIP
+delivery exists. A separate staging deployment is optional for this workflow.
+
+Configure these variables on the Go backend only (also passed by Compose):
+
+```dotenv
+STRIPE_SECRET_KEY=your-sandbox-server-key
+STRIPE_WEBHOOK_SECRET=your-webhook-signing-secret
+STRIPE_DOWNLOAD_PRICE_ID=price_1UipSwJr4wddiVNXfMVp3FWg
+STRIPE_DONATION_PRICE_ID=price_1UipUSJr4wddiVNX8WEkp9BP
+WEBSITE_URL=https://mountaineercraft.net
+```
+
+For local development set `WEBSITE_URL=http://localhost:3000`. Both prices must
+be active USD one-time prices from the same Stripe account/mode as the key. The
+download price must be exactly 500 cents. The donation price identifies the
+donation product; Checkout uses an inline price for the chosen amount, including
+a recurring monthly inline price when requested. Never expose server keys through
+`NEXT_PUBLIC_` variables. Start in a Stripe sandbox, then use the corresponding
+live credentials and prices only when ready for real donations. The supplied
+live IDs are `price_1UipNfJa3REsUoC3FhULPvJ9` (downloads) and
+`price_1Ui6nTJa3REsUoC32CBJYhgM` (donations).
+
+### Webhook and billing portal setup
+
+After deploying the backend, create a **snapshot** webhook destination in Stripe
+Workbench for **Your account**, pointing to:
+
+```text
+https://api.mountaineercraft.net/billing/webhook
+```
+
+Select `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`charge.refunded`, and `charge.dispute.created`. Put that endpoint's `whsec_...`
+signing secret in `STRIPE_WEBHOOK_SECRET`, then restart/redeploy the backend.
+Checkout stays disabled until both keys and both price IDs are configured.
+For local testing, `stripe listen --forward-to localhost:4002/billing/webhook`
+provides a separate local signing secret. Use that instead of a Dashboard
+endpoint's signing secret when forwarding through the CLI.
+
+Enable Stripe's hosted **Customer portal** in each mode and allow subscription
+cancellation and payment-method updates. The backend uses the default portal
+configuration; no portal configuration ID is needed. A restricted API key needs
+the permissions for reading/creating Prices, creating Customers and Checkout Sessions,
+reading Checkout Sessions/PaymentIntents, and creating Billing Portal Sessions.
+Configure these permissions against Stripe's current resource names and verify
+in sandbox before using a restricted live key.
+
+### Verification, persistence, and deferred downloads
+
+The public `GET /billing/config` publishes feature flags only. The member-only
+routes are `POST /billing/checkout`, `GET /billing/account`, `GET /billing/status`,
+and `POST /billing/portal`. Their website proxies are `/api/billing/{action}`.
+Browser POSTs require a matching Origin. Checkout amounts, product selection,
+Discord ownership, success/cancel destinations, and customer identity are set or
+validated by the backend. Checkout creation is rate-limited per user and uses
+Stripe idempotency keys. No client-supplied price or customer ID is accepted.
+
+The webhook verifies Stripe signatures and timestamps using Stripe's official
+Go SDK. Fulfillment retrieves the actual Checkout Session and verifies its
+mode, ownership, application metadata, paid status, amount, currency, quantity,
+and download price. A success-page URL by itself never grants access. Only the
+owner can inspect a checkout. The return page retries pending verification and
+uses the same idempotent fulfillment as the webhook. Full refunds and opened
+disputes revoke that purchase's access; a replay cannot reinstate it. Partial
+refunds do not revoke access. Reinstatement after a won dispute is not automated.
+
+Payment records, Stripe customer IDs, and per-purchase download entitlements use
+non-expiring `billing:v1:test:*` and `billing:v1:live:*` Redis keys, independently
+of expiring Discord sessions. Existing Compose Redis AOF and its persistent
+volume retain these records across redeploys. Keep Redis non-evicting and back up
+this volume: deleting it loses local purchase/customer mappings. Stripe remains
+the external payment record, but automatic recovery from Stripe after volume loss
+is not implemented. Test and live keys must never share entitlements.
+
+Cloudflare ZIP storage is intentionally deferred. `/support` shows the archive
+as coming soon, and no download endpoint or public file URL is exposed. Sandbox
+download checkout is available for testing, but **live download checkout is
+blocked in the backend**, even if the page is bypassed. Real donations can be
+enabled independently. Add protected Cloudflare delivery before enabling real
+world purchases in a future change. No real payment was made during development.
+
+## Admin storage overview
+
+`/admin` on the website requires Discord sign-in, current server membership, and
+an exact Discord user ID in the Go backend's comma-separated `ADMIN_DISCORD_IDS`.
+Set `ADMIN_DISCORD_IDS=338192747754160138` for the designated administrator.
+An empty allowlist denies everyone. The backend enforces these checks on both
+`GET /admin/storage` and `POST /admin/storage/scan`; hiding the navigation link
+is not the access control. The frontend forwards only its HttpOnly session token.
+
+The admin page shows Panel resource totals and a manually started background
+scan of Pterodactyl file-list metadata. The Client API key needs `file.read`
+(list directories), in addition to the existing resource permissions. Scans never
+read file contents, follow symlinks, delete files, or invoke shell commands. No
+Minecraft management API connection or host terminal is required.
+
+One scan can run per backend process, with one directory request per second,
+45-second upstream timeouts, 32 MiB listing limits, a 20-minute/2,000-directory
+budget, and a five-minute cooldown after completion. Results are held in memory
+and reset on backend restart. Run a single backend replica to share the scan and
+cooldown across administrators. Polling reads progress, not a new directory scan.
+
+Categories separate the Overworld, Nether, End, other world data, Pl3xMap tiles,
+plugins/databases, logs, local backups, software/caches, and other files. Both
+modern `world/dimensions/minecraft/*` and older default world layouts are handled.
+Custom world directories are grouped under other files. Failed requests, links,
+rate limiting, or limits produce a clearly marked partial scan with lower bounds.
+Large directories that the Panel cannot list still require host-side disk tools
+for a complete measurement. This is not an atomic snapshot: file sizes can differ
+from Panel disk usage because of allocation, cached totals, and concurrent writes.
+Backups outside the server filesystem are not included.
+
+Deploy the frontend and backend together. In Coolify set `ADMIN_DISCORD_IDS` on
+the Compose resource and redeploy; it is passed only to the backend. No new
+frontend secrets are needed. The **Admin** navigation link appears after the
+authorized user signs in or their session check refreshes.
+
 ## Public server activity
 
 `GET /status` returns only `players_online` (an integer) and `updated_at` (UTC ISO timestamp). The homepage calls this through the public Next.js `/api/server/status` route. No login or Discord membership is required to view it.
