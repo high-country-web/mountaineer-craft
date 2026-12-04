@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { API_BASE_URL, readCookie, SESSION_COOKIE } from "@/lib/auth-server";
 import { isBillingAccount, isBillingConfig, validBillingURL } from "@/lib/billing";
+import { isWorldLibrary } from "@/lib/world-downloads";
 
 export default async function billing(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("Cache-Control", "private, no-store");
@@ -8,6 +9,7 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
   const methods: Record<string, string> = {
     config: "GET",
     account: "GET",
+    downloads: "GET",
     status: "GET",
     checkout: "POST",
     portal: "POST",
@@ -54,8 +56,9 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
       const body = await response.json().catch(() => ({}));
       if ([401, 403].includes(response.status))
         return res.status(response.status).json({
-          error:
-            body?.error === "sandbox_admin_required" ? "sandbox_admin_required" : "access_required",
+          error: ["sandbox_admin_required", "purchase_required"].includes(body?.error)
+            ? body.error
+            : "access_required",
         });
       const safeErrors = [
         "invalid_checkout",
@@ -64,12 +67,15 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
         "checkout_rate_limited",
         "billing_not_configured",
         "portal_unavailable",
+        "purchase_required",
+        "downloads_unavailable",
       ];
       return res
         .status([400, 404, 409, 429, 503].includes(response.status) ? response.status : 503)
         .json({ error: safeErrors.includes(body.error) ? body.error : "billing_unavailable" });
     }
     const data: unknown = await response.json();
+    if (action === "downloads" && isWorldLibrary(data)) return res.status(200).json(data);
     if (action === "config" && isBillingConfig(data)) return res.status(200).json(data);
     if (action === "account" && isBillingAccount(data))
       return res

@@ -20,6 +20,7 @@ import {
   LuArrowUpRight,
   LuBookOpen,
   LuLogOut,
+  LuFolderArchive,
   LuMap,
   LuUserRound,
 } from "react-icons/lu";
@@ -210,8 +211,15 @@ export default function Profile({ user }: { user: ProfileUser }) {
           <Heading as="h2" fontSize="20px" mt={8} mb={4}>
             Stay connected
           </Heading>
-          <Grid templateColumns={{ base: "1fr", md: "repeat(3, minmax(0, 1fr))" }} gap={3}>
+          <Grid templateColumns={{ base: "1fr", md: "repeat(2, minmax(0, 1fr))" }} gap={3}>
             {[
+              {
+                label: "World library",
+                description: "Your purchased world downloads",
+                href: "/me/downloads",
+                icon: LuFolderArchive,
+                external: false,
+              },
               {
                 label: "Server wiki",
                 description: "Guides & commands",
@@ -235,8 +243,10 @@ export default function Profile({ user }: { user: ProfileUser }) {
               },
             ].map(({ label, description, href, icon: ResourceIcon, external }) => (
               <Link
-                asChild
                 key={href}
+                href={href}
+                target={external ? "_blank" : undefined}
+                rel={external ? "noopener noreferrer" : undefined}
                 display="flex"
                 flexDirection="column"
                 alignItems="flex-start"
@@ -249,24 +259,18 @@ export default function Profile({ user }: { user: ProfileUser }) {
                 textDecoration="none"
                 _hover={{ borderColor: "#ffcc0060", bg: "#1a1a1a" }}
               >
-                <NextLink
-                  href={href}
-                  target={external ? "_blank" : undefined}
-                  rel={external ? "noopener noreferrer" : undefined}
-                >
-                  <Flex w="full" align="center" justify="space-between" color={gold}>
-                    <ResourceIcon size={20} />
-                    <LuArrowUpRight size={16} />
-                  </Flex>
-                  <Box>
-                    <Text fontSize="15px" fontWeight="600" mb={1}>
-                      {label}
-                    </Text>
-                    <Text fontSize="13px" color="#aaaaaa" lineHeight="1.6">
-                      {description}
-                    </Text>
-                  </Box>
-                </NextLink>
+                <Flex w="full" align="center" justify="space-between" color={gold}>
+                  <ResourceIcon size={20} />
+                  <LuArrowUpRight size={16} />
+                </Flex>
+                <Box>
+                  <Text fontSize="15px" fontWeight="600" mb={1}>
+                    {label}
+                  </Text>
+                  <Text fontSize="13px" color="#aaaaaa" lineHeight="1.6">
+                    {description}
+                  </Text>
+                </Box>
               </Link>
             ))}
           </Grid>

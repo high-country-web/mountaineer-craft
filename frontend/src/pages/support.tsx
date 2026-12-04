@@ -1,5 +1,4 @@
 import Head from "next/head";
-import NextLink from "next/link";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Flex, Grid, Heading, Input, Link, Text } from "@chakra-ui/react";
@@ -88,11 +87,11 @@ export default function SupportPage() {
             "We couldn’t verify this checkout yet. Refresh to try again; don’t pay again.",
           );
         if (data.status === "paid") {
-          setReceipt(
-            data.kind === "downloads"
-              ? "Payment verified. Your download access has been recorded; world files are coming later."
-              : "Payment verified. Thank you for supporting Mountaineer Craft!",
-          );
+          if (data.kind === "downloads") {
+            await router.replace("/me/downloads");
+            return;
+          }
+          setReceipt("Payment verified. Thank you for supporting Mountaineer Craft!");
           void readAccount().catch(() => {});
         } else if (data.status === "reversed")
           setReceipt("This payment was refunded or disputed. It does not grant download access.");
@@ -247,16 +246,13 @@ export default function SupportPage() {
               </Text>
             </Text>
             <Text color="#bbbbbb" lineHeight="1.8" my={5}>
-              Unlock all world downloads with one payment. The download archive is coming soon;
-              world ZIPs are not available yet.
+              One payment unlocks your world library, with archive sizes, last updated dates, and
+              release details. World ZIP delivery is coming soon.
             </Text>
             {canUseBilling && user && account?.downloads_unlocked ? (
-              <Text color="#ffcc00" role="status">
-                {config?.sandbox
-                  ? "Sandbox download access recorded."
-                  : "Your account has download access."}{" "}
-                World files will appear here when ready.
-              </Text>
+              <Button asChild w="full" bg="#ffcc00" color="#111">
+                <Link href="/me/downloads">Open your world library</Link>
+              </Button>
             ) : (
               <Button
                 w="full"
@@ -368,8 +364,8 @@ export default function SupportPage() {
               {busy === "portal" ? "Opening…" : "Manage billing & monthly donations"}
             </Button>
           )}
-          <Link asChild color="#bbbbbb">
-            <NextLink href="/me">Your account</NextLink>
+          <Link href="/me" color="#bbbbbb">
+            Your account
           </Link>
           {!config && (
             <Button variant="plain" color="#ffcc00" onClick={() => void readConfig()}>

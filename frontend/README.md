@@ -16,8 +16,6 @@ npm run preview
 - `npm run preview`: build and run locally in the Workers runtime.
 - `npm run deploy`: build and publish the Worker to your Cloudflare account.
 - `npm run cf-typegen`: generate Cloudflare binding types.
-- `npm run build` followed by `npm run test:auth`: run the production Node.js
-  authentication regression tests.
 
 `wrangler.jsonc` defines the Worker and non-secret production settings. The Go
 API stays separately hosted; its Discord client secret, JWT secret, and Redis
@@ -51,8 +49,14 @@ only administrators see sandbox checkout. This allows testing on the production
 URL while public payments remain closed.
 
 Donations accept custom USD amounts once or monthly. Download purchases and
-donations are separate. Cloudflare ZIP delivery is deferred; live download
-purchases are blocked while sandbox purchases can test payment verification.
+donations are separate. Verified download payments redirect to `/me/downloads`,
+also accessible through the profile and support page. The purchased library shows
+R2 ZIP filenames, folders, sizes, and last-updated dates, newest first. Download
+buttons are disabled with a coming-soon label; no download URLs are generated.
+Configure the private R2 bucket and
+S3 credentials on the backend as described in its README. Empty and unavailable
+libraries have explicit states. Live download purchases remain blocked while
+administrators can use sandbox checkout.
 
 ## Authentication and Discord membership
 
@@ -104,6 +108,17 @@ The login/OAuth, Discord join, logout, and temporary error pages are accessible
 without membership. The Discord invite opens separately; “I’ve joined — check
 again” verifies current membership without repeating OAuth. Leaving the server
 removes access at the next check. Signing out revokes the Redis session.
+
+The navbar retains the last verified identity during navigation, rechecks, and
+temporary service failures. This does not grant account access: the member gate
+still requires a successful check for the current page. A 401, 403, or explicit
+logout clears that identity. Protected navigation links use ordinary browser
+navigation to avoid both viewport and hover prefetching of access checks,
+and focus/timer events do not overlap an active client check. The backend retries
+a Discord 429 once when its retry delay is at most three seconds, within a total
+ten-second request deadline. Longer limits and provider outages still fail closed
+without deleting the browser session. Backend logs distinguish membership-check
+failures from session-store failures.
 
 Membership uses Discord’s existing `guilds` OAuth scope and
 [Get Current User Guilds](https://discord.com/developers/docs/resources/user#get-current-user-guilds).

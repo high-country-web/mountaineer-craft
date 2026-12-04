@@ -15,22 +15,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!router.isReady) return;
     if (publicPages.has(router.pathname)) {
-      setSession({ user: null, checkedPath: router.asPath, loading: false });
+      // Reset the route gate while retaining identity on public auth/error screens.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSession((previous) => ({
+        user: router.pathname === "/logout" ? null : previous.user,
+        checkedPath: null,
+        loading: false,
+      }));
       return;
     }
     let controller: AbortController | undefined;
     let active = true;
+    let verifying = false;
     const protectedPage = requiresMembership(router.pathname);
     async function verify() {
-      controller?.abort();
+      if (verifying) return;
+      verifying = true;
       controller = new AbortController();
       const signal = controller.signal;
-      setSession({ user: null, checkedPath: null, loading: true });
+      setSession((previous) => ({ ...previous, checkedPath: null, loading: true }));
       const next = encodeURIComponent(safeReturnTo(router.asPath));
       try {
         const response = await fetch("/api/auth/session", { cache: "no-store", signal });
         if (!active || signal.aborted) return;
         if (response.status === 401 || response.status === 403) {
+          setSession({ user: null, checkedPath: null, loading: false });
           if (protectedPage)
             await router.replace(
               `${response.status === 401 ? "/login" : "/join-discord"}?next=${next}`,
@@ -46,8 +55,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         if (active && !signal.aborted) {
           if (protectedPage) await router.replace(`/access-unavailable?next=${next}`);
-          else setSession({ user: null, checkedPath: router.asPath, loading: false });
+          else setSession((previous) => ({ ...previous, checkedPath: null, loading: false }));
         }
+      } finally {
+        verifying = false;
       }
     }
     void verify();

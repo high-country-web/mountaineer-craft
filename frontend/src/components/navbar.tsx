@@ -121,10 +121,12 @@ export default function Navbar() {
             Discord <FaDiscord />
           </Link>
           {user?.is_admin && (
-            <Link asChild color={pathname === "/admin" ? "#ffcc00" : "#cccccc"}>
-              <NextLink href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>
-                Admin
-              </NextLink>
+            <Link
+              href="/admin"
+              aria-current={pathname === "/admin" ? "page" : undefined}
+              color={pathname === "/admin" ? "#ffcc00" : "#cccccc"}
+            >
+              Admin
             </Link>
           )}
           <Link
@@ -147,12 +149,12 @@ export default function Navbar() {
             px={{ base: "10px", sm: "12px", md: "18px" }}
             _hover={{ bg: "#ffffff10" }}
           >
-            <NextLink href={user ? "/me" : "/login"} aria-label={user ? "My profile" : "Log in"}>
+            <Link href={user ? "/me" : "/login"} aria-label={user ? "My profile" : "Log in"}>
               <LuLogIn />
               <Box as="span" display={{ base: "none", sm: "inline" }}>
                 {user ? "My profile" : "Log in"}
               </Box>
-            </NextLink>
+            </Link>
           </Button>
         </Flex>
       </Flex>
