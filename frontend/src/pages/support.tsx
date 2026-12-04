@@ -1,0 +1,383 @@
+import Head from "next/head";
+import NextLink from "next/link";
+import { useRouter } from "next/router";
+import { useCallback, useEffect, useState } from "react";
+import { Box, Button, Flex, Grid, Heading, Input, Link, Text } from "@chakra-ui/react";
+import { useSession } from "@/components/auth-provider";
+import {
+  billingMessages,
+  isBillingAccount,
+  isBillingConfig,
+  validBillingURL,
+  type BillingAccount,
+  type BillingConfig,
+} from "@/lib/billing";
+
+const panel = {
+  border: "1px solid #ffffff20",
+  borderRadius: "12px",
+  bg: "#151515",
+  p: { base: 6, md: 8 },
+} as const;
+
+export default function SupportPage() {
+  const { user, loading } = useSession();
+  const router = useRouter();
+  const [config, setConfig] = useState<BillingConfig | null>(null);
+  const [account, setAccount] = useState<BillingAccount | null>(null);
+  const [amount, setAmount] = useState("5");
+  const [monthly, setMonthly] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState("");
+  const canUseBilling = !!config && (!config.sandbox || user?.is_admin === true);
+  const paymentsReady = canUseBilling && !!config?.configured;
+  const readAccount = useCallback(async () => {
+    const response = await fetch("/api/billing/account", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+    const data: unknown = await response.json();
+    if (!response.ok || !isBillingAccount(data))
+      throw new Error("Couldn’t check your purchase history. Please try again.");
+    setAccount(data);
+  }, []);
+  const readConfig = useCallback(async () => {
+    try {
+      const response = await fetch("/api/billing/config", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
+      const data: unknown = await response.json();
+      if (!response.ok || !isBillingConfig(data))
+        throw new Error("Couldn’t load payment options. Please try again.");
+      setConfig(data);
+      setError("");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Payments unavailable.");
+    }
+  }, []);
+  useEffect(() => {
+    void readConfig();
+  }, [readConfig]);
+  useEffect(() => {
+    setAccount(null);
+    if (user && canUseBilling) void readAccount().catch((failure) => setError(failure.message));
+  }, [user?.id, canUseBilling, readAccount]);
+  const sessionID = typeof router.query.session_id === "string" ? router.query.session_id : "";
+  useEffect(() => {
+    if (!canUseBilling) {
+      setReceipt("");
+      return;
+    }
+    if (!router.isReady || !user || router.query.checkout !== "success" || !sessionID) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    setReceipt("Verifying your payment with Stripe…");
+    async function verify(attempt: number) {
+      try {
+        const response = await fetch(
+          `/api/billing/status?session_id=${encodeURIComponent(sessionID)}`,
+          { cache: "no-store", signal: controller.signal },
+        );
+        const data = await response.json();
+        if (!active) return;
+        if (!response.ok)
+          throw new Error(
+            "We couldn’t verify this checkout yet. Refresh to try again; don’t pay again.",
+          );
+        if (data.status === "paid") {
+          setReceipt(
+            data.kind === "downloads"
+              ? "Payment verified. Your download access has been recorded; world files are coming later."
+              : "Payment verified. Thank you for supporting Mountaineer Craft!",
+          );
+          void readAccount().catch(() => {});
+        } else if (data.status === "reversed")
+          setReceipt("This payment was refunded or disputed. It does not grant download access.");
+        else if (data.status === "expired")
+          setReceipt("This checkout expired without a completed payment.");
+        else if (attempt < 8) timer = setTimeout(() => void verify(attempt + 1), 3000);
+        else setReceipt("Your payment is still pending. Refresh later to check; don’t pay again.");
+      } catch (failure) {
+        if (active)
+          setReceipt(
+            failure instanceof Error ? failure.message : "Payment verification is unavailable.",
+          );
+      }
+    }
+    void verify(0);
+    return () => {
+      active = false;
+      controller.abort();
+      if (timer) clearTimeout(timer);
+    };
+  }, [router.isReady, router.query.checkout, sessionID, user?.id, canUseBilling, readAccount]);
+
+  async function openStripe(kind: "downloads" | "donation" | "portal") {
+    setError("");
+    if (!canUseBilling) {
+      setError("Payments are coming soon.");
+      return;
+    }
+    if (!user) {
+      await router.push(`/login?next=${encodeURIComponent(router.asPath)}`);
+      return;
+    }
+    let cents = 0;
+    if (kind === "donation") {
+      if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
+        setError(billingMessages.invalid_checkout);
+        return;
+      }
+      cents = Math.round(Number(amount) * 100);
+      if (!Number.isSafeInteger(cents) || cents < 100 || cents > 100000) {
+        setError(billingMessages.invalid_checkout);
+        return;
+      }
+    }
+    setBusy(kind);
+    try {
+      const response = await fetch(`/api/billing/${kind === "portal" ? "portal" : "checkout"}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          kind === "portal"
+            ? {}
+            : {
+                kind,
+                amount_cents: cents,
+                monthly: kind === "donation" && monthly,
+                request_id: crypto.randomUUID(),
+              },
+        ),
+        signal: AbortSignal.timeout(45000),
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(
+          billingMessages[data.error] || "Checkout is unavailable. Please try again.",
+        );
+      if (
+        !validBillingURL(data.url, kind === "portal" ? "billing.stripe.com" : "checkout.stripe.com")
+      )
+        throw new Error("The checkout link was invalid.");
+      window.location.assign(data.url);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Checkout unavailable.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <Box
+      as="main"
+      bg="#090909"
+      color="#f5f5f5"
+      minH="75vh"
+      fontFamily="Arial, Helvetica, sans-serif"
+      px={{ base: 5, md: 10 }}
+      py={{ base: 8, md: 14 }}
+    >
+      <Head>
+        <title>Support & World Downloads — Mountaineer Craft</title>
+        <meta
+          name="description"
+          content="Support Mountaineer Craft with a one-time or monthly donation, and learn about world downloads."
+        />
+      </Head>
+      <Box maxW="1100px" mx="auto">
+        <Text color="#ffcc00" fontSize="14px" fontWeight="700" letterSpacing="2px" mb={3}>
+          KEEP THE ADVENTURE GOING
+        </Text>
+        <Heading as="h1" fontSize={{ base: "34px", md: "46px" }} fontWeight="500" mb={4}>
+          A little support. More possibilities.
+        </Heading>
+        <Text color="#bbbbbb" fontSize="16px" lineHeight="1.8" maxW="720px" mb={8}>
+          Help keep Mountaineer Craft running, or take a piece of the adventure home. Your Discord
+          account keeps your purchases connected to you.
+        </Text>
+        {config?.sandbox && canUseBilling && (
+          <Box {...panel} mb={5} borderColor="#ffcc0055">
+            <Text color="#ffcc00" fontWeight="600">
+              Sandbox checkout
+            </Text>
+            <Text mt={2}>Admin-only test checkout. No real money is collected.</Text>
+          </Box>
+        )}
+        {config && (!config.configured || !canUseBilling) && (
+          <Text role="status" color="#bbbbbb" mb={5}>
+            Payments are being set up. Checkout will open once everything is ready.
+          </Text>
+        )}
+        {error && (
+          <Text role="alert" color="#ffba93" mb={5}>
+            {error}
+          </Text>
+        )}
+        {receipt && (
+          <Box {...panel} role="status" aria-live="polite" mb={5}>
+            <Text>{receipt}</Text>
+          </Box>
+        )}
+        {router.query.checkout === "cancelled" && (
+          <Text role="status" mb={5}>
+            Checkout was cancelled. You can return whenever you’re ready.
+          </Text>
+        )}
+        {router.query.checkout === "success" && !user && !loading && (
+          <Text mb={5}>
+            Sign in with the Discord account used for checkout to verify your payment.
+          </Text>
+        )}
+        <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap={6}>
+          <Box {...panel}>
+            <Text color="#ffcc00" fontSize="14px" mb={3}>
+              ONE PURCHASE, ALL WORLDS
+            </Text>
+            <Heading as="h2" fontSize="26px" mb={4}>
+              World downloads
+            </Heading>
+            <Text fontSize="38px" fontWeight="600">
+              $5{" "}
+              <Text as="span" fontSize="16px" color="#bbbbbb" fontWeight="400">
+                USD · one time
+              </Text>
+            </Text>
+            <Text color="#bbbbbb" lineHeight="1.8" my={5}>
+              Unlock all world downloads with one payment. The download archive is coming soon;
+              world ZIPs are not available yet.
+            </Text>
+            {canUseBilling && user && account?.downloads_unlocked ? (
+              <Text color="#ffcc00" role="status">
+                {config?.sandbox
+                  ? "Sandbox download access recorded."
+                  : "Your account has download access."}{" "}
+                World files will appear here when ready.
+              </Text>
+            ) : (
+              <Button
+                w="full"
+                bg="#ffcc00"
+                color="#111"
+                _hover={{ bg: "#efbd00" }}
+                disabled={
+                  !paymentsReady ||
+                  !config?.downloads_checkout_enabled ||
+                  !!busy ||
+                  loading ||
+                  (!!user && !account)
+                }
+                onClick={() => void openStripe("downloads")}
+              >
+                {busy === "downloads"
+                  ? "Opening checkout…"
+                  : paymentsReady && config?.downloads_checkout_enabled
+                    ? user
+                      ? "Test $5 download checkout"
+                      : "Sign in to test checkout"
+                    : "Downloads coming soon"}
+              </Button>
+            )}
+          </Box>
+          <Box {...panel}>
+            <Text color="#ffcc00" fontSize="14px" mb={3}>
+              SUPPORT THE SERVER
+            </Text>
+            <Heading as="h2" fontSize="26px" mb={4}>
+              Give a little, build a lot.
+            </Heading>
+            <Text color="#bbbbbb" lineHeight="1.8" mb={5}>
+              Choose an amount that works for you. Donations support the server and are separate
+              from world download purchases.
+            </Text>
+            <Box asChild display="block" mb={2}>
+              <label htmlFor="donation-amount">Donation amount (USD)</label>
+            </Box>
+            <Input
+              id="donation-amount"
+              inputMode="decimal"
+              value={amount}
+              disabled={!paymentsReady || !!busy}
+              onChange={(event) => setAmount(event.target.value)}
+              bg="#090909"
+              color="inherit"
+              borderColor="#ffffff40"
+              fontSize="18px"
+              aria-describedby="donation-limits"
+            />
+            <Text id="donation-limits" fontSize="14px" color="#bbbbbb" mt={2}>
+              $1–$1,000 USD
+            </Text>
+            <Flex as="fieldset" border="0" p={0} gap={3} my={5}>
+              <Box as="legend" srOnly>
+                Donation frequency
+              </Box>
+              {[false, true].map((recurring) => (
+                <Button
+                  key={String(recurring)}
+                  flex={1}
+                  variant="outline"
+                  aria-pressed={monthly === recurring}
+                  disabled={!paymentsReady || !!busy}
+                  color={monthly === recurring ? "#ffcc00" : "#cccccc"}
+                  borderColor={monthly === recurring ? "#ffcc00" : "#ffffff40"}
+                  onClick={() => setMonthly(recurring)}
+                >
+                  {recurring ? "Monthly" : "One time"}
+                </Button>
+              ))}
+            </Flex>
+            {monthly && (
+              <Text color="#bbbbbb" lineHeight="1.7" mb={5}>
+                Your chosen amount is charged every month until you cancel. You can manage or cancel
+                your donation through billing settings.
+              </Text>
+            )}
+            <Button
+              w="full"
+              bg="#ffcc00"
+              color="#111"
+              _hover={{ bg: "#efbd00" }}
+              disabled={!paymentsReady || !!busy || loading}
+              onClick={() => void openStripe("donation")}
+            >
+              {!canUseBilling
+                ? "Donations coming soon"
+                : busy === "donation"
+                  ? "Opening checkout…"
+                  : user
+                    ? monthly
+                      ? "Continue with monthly donation"
+                      : "Continue with donation"
+                    : "Sign in to donate"}
+            </Button>
+          </Box>
+        </Grid>
+        <Flex wrap="wrap" gap={5} align="center" mt={7}>
+          {canUseBilling && user && account?.has_customer && (
+            <Button
+              variant="outline"
+              color="inherit"
+              borderColor="#ffffff40"
+              disabled={!!busy || !config?.configured}
+              onClick={() => void openStripe("portal")}
+            >
+              {busy === "portal" ? "Opening…" : "Manage billing & monthly donations"}
+            </Button>
+          )}
+          <Link asChild color="#bbbbbb">
+            <NextLink href="/me">Your account</NextLink>
+          </Link>
+          {!config && (
+            <Button variant="plain" color="#ffcc00" onClick={() => void readConfig()}>
+              Retry payment options
+            </Button>
+          )}
+        </Flex>
+      </Box>
+    </Box>
+  );
+}

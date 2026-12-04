@@ -29,6 +29,7 @@ export type ProfileUser = {
   username: string;
   email: string | null;
   avatar?: string | null;
+  is_admin?: boolean;
 };
 
 const gold = "#ffcc00";

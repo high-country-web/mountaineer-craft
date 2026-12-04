@@ -32,6 +32,8 @@ export async function middleware(request: NextRequest) {
     if (!response.ok) return redirect("/access-unavailable");
     const user = await response.json();
     if (user.in_guild !== true) return redirect("/access-unavailable");
+    if ((pathname === "/admin" || pathname.startsWith("/admin/")) && user.is_admin !== true)
+      return redirect("/me");
     const result = NextResponse.next();
     result.headers.set("Cache-Control", "private, no-store");
     return result;
@@ -43,5 +45,5 @@ export async function middleware(request: NextRequest) {
 // Account HTML and normalized Next.js account-data requests remain protected.
 // Public browsing and server-resource redirects never require authentication.
 export const config = {
-  matcher: ["/me/:path*", "/discord", "/map", "/analytics"],
+  matcher: ["/me/:path*", "/admin/:path*", "/discord", "/map", "/analytics"],
 };

@@ -104,7 +104,7 @@ export default function Navbar() {
             href="https://links.mountaineercraft.net/map"
             target="_blank"
             rel="noopener noreferrer"
-            display={{ base: "none", md: "inline-flex" }}
+            display={{ base: "none", lg: "inline-flex" }}
             color="#cccccc"
             _hover={{ color: "#ffcc00" }}
           >
@@ -114,11 +114,28 @@ export default function Navbar() {
             href="https://links.mountaineercraft.net/discord"
             target="_blank"
             rel="noopener noreferrer"
-            display={{ base: "none", md: "inline-flex" }}
+            display={{ base: "none", lg: "inline-flex" }}
             color="#cccccc"
             _hover={{ color: "#ffcc00" }}
           >
             Discord <FaDiscord />
+          </Link>
+          {user?.is_admin && (
+            <Link asChild color={pathname === "/admin" ? "#ffcc00" : "#cccccc"}>
+              <NextLink href="/admin" aria-current={pathname === "/admin" ? "page" : undefined}>
+                Admin
+              </NextLink>
+            </Link>
+          )}
+          <Link
+            asChild
+            display={{ base: "none", md: "inline-flex" }}
+            color={pathname === "/support" ? "#ffcc00" : "#cccccc"}
+            _hover={{ color: "#ffcc00" }}
+          >
+            <NextLink href="/support" aria-current={pathname === "/support" ? "page" : undefined}>
+              Support
+            </NextLink>
           </Link>
           <Button
             asChild

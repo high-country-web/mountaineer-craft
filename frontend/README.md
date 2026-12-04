@@ -35,7 +35,33 @@ Node middleware/`proxy.ts` support is experimental. Next.js 16 prints a middlewa
 deprecation notice; keep this convention until supported Node middleware is
 available in OpenNext. Public browsing and account protection are unchanged.
 
+## Support, payments, and world downloads
+
+`/support` is public and links from the navigation/footer. Checkout and billing
+management require Discord sign-in and guild membership. The Go backend handles
+Stripe; the frontend needs no Stripe secret or publishable key for hosted
+Checkout. Configure backend prices, the server key, webhook signing secret, and
+the Stripe Customer portal as described in the backend README. Deploy frontend
+and backend together. Sandbox mode is visibly labeled; a Checkout return is
+verified server-side before displaying payment confirmation.
+
+Sandbox payment actions are admin-only, enforced by the backend allowlist.
+Ordinary visitors see a coming-soon state when test credentials are deployed;
+only administrators see sandbox checkout. This allows testing on the production
+URL while public payments remain closed.
+
+Donations accept custom USD amounts once or monthly. Download purchases and
+donations are separate. Cloudflare ZIP delivery is deferred; live download
+purchases are blocked while sandbox purchases can test payment verification.
+
 ## Authentication and Discord membership
+
+The `/admin` section adds an administrator-only storage overview. Authorized
+users see an **Admin** navigation link. Set `ADMIN_DISCORD_IDS` on the Go backend
+(the designated ID is `338192747754160138`), then deploy both services. The page
+shows disk usage, background scan progress, and file-size categories; partial
+scans are explicitly labeled. See the backend README for Panel permissions,
+scan limits, and configuration. The website needs no Panel or management secret.
 
 The homepage, wiki, FAQ, and server-resource links are public and work without
 login or Discord membership. Only `/me` and its subpages require a signed-in

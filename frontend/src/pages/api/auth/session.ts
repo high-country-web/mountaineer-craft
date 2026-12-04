@@ -27,6 +27,7 @@ export default async function session(req: NextApiRequest, res: NextApiResponse)
       email: user.email,
       avatar: user.avatar,
       in_guild: true,
+      is_admin: user.is_admin === true,
     });
   } catch {
     return res.status(503).json({ error: "membership_check_unavailable" });

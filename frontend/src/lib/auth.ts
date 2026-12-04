@@ -8,7 +8,9 @@ export const publicPages = new Set([
 
 export function requiresMembership(pathname: string): boolean {
   const path = pathname.split(/[?#]/)[0];
-  return path === "/me" || path.startsWith("/me/");
+  return (
+    path === "/me" || path.startsWith("/me/") || path === "/admin" || path.startsWith("/admin/")
+  );
 }
 
 export function safeReturnTo(value: unknown): string {

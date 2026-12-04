@@ -21,6 +21,15 @@ export default function Footer() {
           <Link href="/faq" color="#cccccc" fontSize="12px" _hover={{ color: "#ffcc00" }}>
             Frequently asked questions
           </Link>
+          <Link
+            href="/support"
+            display="block"
+            color="#cccccc"
+            fontSize="14px"
+            _hover={{ color: "#ffcc00" }}
+          >
+            Support & world downloads
+          </Link>
         </Box>
         <Text flexShrink={0}>
           Provided by{" "}
