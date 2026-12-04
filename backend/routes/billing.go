@@ -517,6 +517,7 @@ func (b *billingService) restrictSandbox() gin.HandlerFunc {
 
 func billingRoutes(parent *gin.Engine) {
 	b := newBillingService()
+	worlds := newWorldDownloads()
 	parent.POST("/billing/webhook", b.webhookHandler)
 	parent.GET("/billing/config", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
@@ -524,6 +525,7 @@ func billingRoutes(parent *gin.Engine) {
 	})
 	member := parent.Group("/billing", RequireSession(), RequireDiscordMember(), b.restrictSandbox())
 	member.POST("/checkout", b.checkout)
+	member.GET("/downloads", b.requireDownloadPurchase(), func(c *gin.Context) { worlds.library(c, !b.live) })
 	member.GET("/account", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)

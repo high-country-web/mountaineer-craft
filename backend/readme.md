@@ -64,11 +64,12 @@ reading Checkout Sessions/PaymentIntents, and creating Billing Portal Sessions.
 Configure these permissions against Stripe's current resource names and verify
 in sandbox before using a restricted live key.
 
-### Verification, persistence, and deferred downloads
+### Verification, persistence, and world downloads
 
 The public `GET /billing/config` publishes feature flags only. The member-only
 routes are `POST /billing/checkout`, `GET /billing/account`, `GET /billing/status`,
-and `POST /billing/portal`. Their website proxies are `/api/billing/{action}`.
+`GET /billing/downloads`, and `POST /billing/portal`.
+Their website proxies are `/api/billing/{action}`.
 Browser POSTs require a matching Origin. Checkout amounts, product selection,
 Discord ownership, success/cancel destinations, and customer identity are set or
 validated by the backend. Checkout creation is rate-limited per user and uses
@@ -91,12 +92,40 @@ this volume: deleting it loses local purchase/customer mappings. Stripe remains
 the external payment record, but automatic recovery from Stripe after volume loss
 is not implemented. Test and live keys must never share entitlements.
 
-Cloudflare ZIP storage is intentionally deferred. `/support` shows the archive
-as coming soon, and no download endpoint or public file URL is exposed. Sandbox
-download checkout is available for testing, but **live download checkout is
-blocked in the backend**, even if the page is bypassed. Real donations can be
-enabled independently. Add protected Cloudflare delivery before enabling real
-world purchases in a future change. No real payment was made during development.
+After a verified world-download payment, `/support` redirects to `/me/downloads`.
+The library is also linked from the profile and the support page for returning
+purchasers. Donations do not redirect to the library or grant download access.
+Library listing rechecks membership, sandbox permissions, and the purchase
+entitlement; refunded/disputed purchases are denied.
+
+Configure private Cloudflare R2 storage on the backend (Compose passes these
+settings through):
+
+```dotenv
+R2_ACCOUNT_ID=your_32_character_cloudflare_account_id
+R2_WORLD_BUCKET=mountaineer-worlds
+R2_WORLD_PREFIX=worlds/
+R2_ACCESS_KEY_ID=your_r2_s3_access_key_id
+R2_SECRET_ACCESS_KEY=your_r2_s3_secret_access_key
+```
+
+Use an R2 S3 credential with Object Read access restricted to this bucket. Keep
+the bucket private, without public `r2.dev` or custom-domain access. The optional
+prefix limits the library to that folder; an empty prefix lists the whole bucket.
+Publish only intended customer archives in that location. Only nonempty `.zip`
+objects appear. Size and last-modified time come directly from R2; replacing a
+ZIP updates its displayed details on the next refresh. Folder names distinguish
+archives with the same filename. Listing is bounded to 10 S3 pages and fails
+instead of silently returning an incomplete library if that limit is exceeded.
+
+The library currently displays metadata only and labels downloads as coming soon.
+No file delivery endpoint, presigned URL generation, or download link is exposed.
+Missing R2 configuration shows a saved-access empty state; an R2 error shows a
+retry state. See [Cloudflare's Go SDK example](https://developers.cloudflare.com/r2/examples/aws/aws-sdk-go/).
+
+Sandbox download checkout remains available to administrators. **Live download
+checkout remains blocked in the backend** until file delivery is implemented and explicitly enabled for launch;
+real donations can be enabled independently. No real payment was made during development.
 
 ## Admin storage overview
 

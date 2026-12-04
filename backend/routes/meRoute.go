@@ -2,6 +2,7 @@ package routes
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -36,6 +37,7 @@ func RequireSession() gin.HandlerFunc {
 			return
 		}
 		if err != nil {
+			log.Printf("[ERROR] Discord access: session store unavailable (%T)", err)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "session_unavailable"})
 			return
 		}
@@ -63,6 +65,7 @@ func RequireDiscordMember() gin.HandlerFunc {
 			return
 		}
 		if err != nil {
+			log.Printf("[ERROR] Discord access: membership check failed: %v", err)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "membership_check_unavailable"})
 			return
 		}

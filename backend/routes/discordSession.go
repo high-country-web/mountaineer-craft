@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -69,6 +70,32 @@ var deleteDiscordSession = func(ctx context.Context, id string) error {
 }
 
 func discordGet(ctx context.Context, accessToken, endpoint string, target any) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for attempt := 0; attempt < 2; attempt++ {
+		err := discordGetAttempt(ctx, accessToken, endpoint, target)
+		var limited *discordRateLimitError
+		if attempt != 0 || !errors.As(err, &limited) || limited.delay <= 0 || limited.delay > 3*time.Second {
+			return err
+		}
+		timer := time.NewTimer(limited.delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return errors.New("discord retry exhausted")
+}
+
+type discordRateLimitError struct {
+	delay time.Duration
+}
+
+func (e *discordRateLimitError) Error() string { return "discord returned status 429" }
+
+func discordGetAttempt(ctx context.Context, accessToken, endpoint string, target any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discordAPI+endpoint, nil)
 	if err != nil {
 		return err
@@ -81,6 +108,20 @@ func discordGet(ctx context.Context, accessToken, endpoint string, target any) e
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
 		return errDiscordUnauthorized
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		var limit struct {
+			RetryAfter float64 `json:"retry_after"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&limit)
+		if seconds, err := strconv.ParseFloat(resp.Header.Get("Retry-After"), 64); err == nil && seconds > limit.RetryAfter {
+			limit.RetryAfter = seconds
+		}
+		// Longer limits fail closed; never retry before Discord permits it.
+		if limit.RetryAfter <= 0 || limit.RetryAfter > 3 {
+			return &discordRateLimitError{}
+		}
+		return &discordRateLimitError{delay: time.Duration(limit.RetryAfter * float64(time.Second))}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("discord returned status %d", resp.StatusCode)
