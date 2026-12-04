@@ -41,6 +41,16 @@ placeholders. Values are runtime settings, not Docker build arguments.
   OAuth application. Set `DISCORD_TOKEN` and `BOT_DISCORD_CLIENT_ID` from the
   **Mountaineer Helper** bot application. The bot token and bot application ID
   must belong together; the two applications intentionally remain separate.
+- Set `ADMIN_DISCORD_IDS=338192747754160138` to enable the designated user's
+  admin storage section. Additional Discord IDs can be comma-separated. An empty
+  value disables admin access. The Panel key also needs `file.read` to list files
+  for storage scans. Deploy the matching frontend and backend changes together.
+- To enable Stripe sandbox checkout, set `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, `STRIPE_DOWNLOAD_PRICE_ID`, `STRIPE_DONATION_PRICE_ID`,
+  and `WEBSITE_URL`. Keys stay on the backend. Configure the webhook at
+  `https://api.mountaineercraft.net/billing/webhook` and enable Stripe's Customer
+  portal; see the backend README for events and setup. Live download purchases
+  remain blocked until Cloudflare ZIP delivery is implemented.
 - The Plan user must allow `/v1/player`, `/v1/playersTable`,
   `/v1/playersOnline`, and the players-online datapoint.
 - The bot auto-selects the server when Plan has one server. If Plan has multiple
