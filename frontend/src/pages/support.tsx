@@ -247,7 +247,7 @@ export default function SupportPage() {
             </Text>
             <Text color="#bbbbbb" lineHeight="1.8" my={5}>
               One payment unlocks your world library, with archive sizes, last updated dates, and
-              release details. World ZIP delivery is coming soon.
+              release details. Published world ZIPs can be downloaded from your library.
             </Text>
             {canUseBilling && user && account?.downloads_unlocked ? (
               <Button asChild w="full" bg="#ffcc00" color="#111">

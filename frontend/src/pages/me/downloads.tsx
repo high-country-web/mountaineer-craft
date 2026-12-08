@@ -10,13 +10,18 @@ export default function WorldDownloadsPage() {
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState("");
   const load = useCallback(async (signal?: AbortSignal) => {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    const timeout = setTimeout(cancel, 35000);
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
     try {
       const response = await fetch("/api/billing/downloads", {
         cache: "no-store",
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(35000)])
-          : AbortSignal.timeout(35000),
+        signal: controller.signal,
       });
       const data: unknown = await response.json();
       if (signal?.aborted) return;
@@ -43,6 +48,9 @@ export default function WorldDownloadsPage() {
     } catch (failure) {
       if (!signal?.aborted)
         setError(failure instanceof Error ? failure.message : "Your world library is unavailable.");
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", cancel);
     }
   }, []);
   useEffect(() => {
@@ -55,6 +63,36 @@ export default function WorldDownloadsPage() {
     setRefreshing(true);
     await load();
     setRefreshing(false);
+  }
+
+  async function download(key: string) {
+    setDownloading(key);
+    setDownloadError("");
+    try {
+      const response = await fetch("/api/billing/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(25000),
+      });
+      const data = await response.json();
+      if (!response.ok || typeof data?.url !== "string") throw new Error("Download unavailable");
+      const url = new URL(data.url);
+      if (
+        url.protocol !== "https:" ||
+        !/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/i.test(url.hostname) ||
+        url.username ||
+        url.password ||
+        url.port
+      )
+        throw new Error("Invalid download link");
+      window.location.assign(url.toString());
+    } catch {
+      setDownloadError("We couldn’t start your download. Refresh the library and try again.");
+    } finally {
+      setDownloading(null);
+    }
   }
 
   return (
@@ -98,8 +136,8 @@ export default function WorldDownloadsPage() {
           </Button>
         </Flex>
         <Text color="#bbbbbb" lineHeight="1.8" mb={8}>
-          All your world archives in one place. See file sizes, last updated dates, and archive
-          details. Downloads are coming soon.
+          Download a ZIP of the world to keep exploring. See file sizes and the date of each
+          successful update below.
         </Text>
         {library?.sandbox && (
           <Box border="1px solid #ffcc0055" borderRadius="12px" p={5} mb={6}>
@@ -124,6 +162,11 @@ export default function WorldDownloadsPage() {
               Try again
             </Button>
           </Box>
+        )}
+        {downloadError && (
+          <Text role="alert" color="#ffba93" mb={6}>
+            {downloadError}
+          </Text>
         )}
         {locked ? (
           <Box bg="#151515" border="1px solid #ffffff20" borderRadius="12px" p={{ base: 6, md: 8 }}>
@@ -241,9 +284,10 @@ export default function WorldDownloadsPage() {
                         bg="#ffcc00"
                         color="#111"
                         _hover={{ bg: "#efbd00" }}
-                        disabled
+                        disabled={downloading !== null}
+                        onClick={() => void download(archive.key)}
                       >
-                        Downloads coming soon
+                        {downloading === archive.key ? "Preparing download…" : "Download ZIP"}
                       </Button>
                     </Box>
                   ))}

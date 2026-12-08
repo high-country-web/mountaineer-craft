@@ -10,6 +10,7 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
     config: "GET",
     account: "GET",
     downloads: "GET",
+    download: "POST",
     status: "GET",
     checkout: "POST",
     portal: "POST",
@@ -46,7 +47,15 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
         ...(req.method === "POST" ? { "Content-Type": "application/json" } : {}),
       },
       ...(req.method === "POST"
-        ? { body: JSON.stringify(action === "checkout" ? req.body : {}) }
+        ? {
+            body: JSON.stringify(
+              action === "checkout"
+                ? req.body
+                : action === "download"
+                  ? { key: req.body?.key }
+                  : {},
+            ),
+          }
         : {}),
       cache: "no-store",
       redirect: "manual",
@@ -69,6 +78,7 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
         "portal_unavailable",
         "purchase_required",
         "downloads_unavailable",
+        "invalid_archive",
       ];
       return res
         .status([400, 404, 409, 429, 503].includes(response.status) ? response.status : 503)
@@ -76,6 +86,23 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
     }
     const data: unknown = await response.json();
     if (action === "downloads" && isWorldLibrary(data)) return res.status(200).json(data);
+    if (
+      action === "download" &&
+      data &&
+      typeof data === "object" &&
+      "url" in data &&
+      typeof data.url === "string"
+    ) {
+      const url = new URL(data.url);
+      if (
+        url.protocol === "https:" &&
+        /^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/i.test(url.hostname) &&
+        !url.username &&
+        !url.password &&
+        !url.port
+      )
+        return res.status(200).json({ url: data.url });
+    }
     if (action === "config" && isBillingConfig(data)) return res.status(200).json(data);
     if (action === "account" && isBillingAccount(data))
       return res
