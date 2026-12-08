@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -21,6 +22,37 @@ type worldArchive struct {
 	Filename  string    `json:"filename"`
 	SizeBytes int64     `json:"size_bytes"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (w *worldDownloads) download(c *gin.Context) {
+	if w == nil {
+		c.JSON(503, gin.H{"error": "downloads_unavailable"})
+		return
+	}
+	var input struct {
+		Key string `json:"key"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
+	if c.ShouldBindJSON(&input) != nil || !w.validKey(input.Key) {
+		c.JSON(400, gin.H{"error": "invalid_archive"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+	object, err := w.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(w.bucket), Key: aws.String(input.Key)})
+	if err != nil || object.ContentLength == nil || *object.ContentLength <= 0 {
+		c.JSON(503, gin.H{"error": "downloads_unavailable"})
+		return
+	}
+	url, err := s3.NewPresignClient(w.client).PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(w.bucket), Key: aws.String(input.Key),
+		ResponseContentDisposition: aws.String(mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(input.Key)})),
+	}, func(options *s3.PresignOptions) { options.Expires = 15 * time.Minute })
+	if err != nil {
+		c.JSON(503, gin.H{"error": "downloads_unavailable"})
+		return
+	}
+	c.JSON(200, gin.H{"url": url.URL})
 }
 
 type worldDownloads struct {

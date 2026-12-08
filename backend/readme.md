@@ -68,8 +68,11 @@ in sandbox before using a restricted live key.
 
 The public `GET /billing/config` publishes feature flags only. The member-only
 routes are `POST /billing/checkout`, `GET /billing/account`, `GET /billing/status`,
-`GET /billing/downloads`, and `POST /billing/portal`.
+`GET /billing/downloads`, `POST /billing/download`, and `POST /billing/portal`.
 Their website proxies are `/api/billing/{action}`.
+The download endpoint rechecks purchase access, validates the archive key, and
+returns a 15-minute private R2 download URL. See
+[nightly world ZIP setup](../deploy/WORLD-DOWNLOADS.md) for automatic publishing.
 Browser POSTs require a matching Origin. Checkout amounts, product selection,
 Discord ownership, success/cancel destinations, and customer identity are set or
 validated by the backend. Checkout creation is rate-limited per user and uses
@@ -118,13 +121,15 @@ ZIP updates its displayed details on the next refresh. Folder names distinguish
 archives with the same filename. Listing is bounded to 10 S3 pages and fails
 instead of silently returning an incomplete library if that limit is exceeded.
 
-The library currently displays metadata only and labels downloads as coming soon.
-No file delivery endpoint, presigned URL generation, or download link is exposed.
+The library shows metadata and a Download ZIP button. `POST /billing/download`
+requires the same membership and purchase checks as listing, confirms the object
+exists, and issues a signed attachment URL valid for 15 minutes. Files are
+downloaded directly from R2 rather than streamed through the website backend.
 Missing R2 configuration shows a saved-access empty state; an R2 error shows a
 retry state. See [Cloudflare's Go SDK example](https://developers.cloudflare.com/r2/examples/aws/aws-sdk-go/).
 
 Sandbox download checkout remains available to administrators. **Live download
-checkout remains blocked in the backend** until file delivery is implemented and explicitly enabled for launch;
+checkout remains blocked in the backend** until delivery is verified and explicitly enabled for launch;
 real donations can be enabled independently. No real payment was made during development.
 
 ## Admin storage overview
