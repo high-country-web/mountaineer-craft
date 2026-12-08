@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -75,7 +77,12 @@ func discordGet(ctx context.Context, accessToken, endpoint string, target any) e
 	for attempt := 0; attempt < 2; attempt++ {
 		err := discordGetAttempt(ctx, accessToken, endpoint, target)
 		var limited *discordRateLimitError
-		if attempt != 0 || !errors.As(err, &limited) || limited.delay <= 0 || limited.delay > 3*time.Second {
+		if !errors.As(err, &limited) {
+			return err
+		}
+		retry := attempt == 0 && limited.delay > 0 && limited.delay <= 3*time.Second
+		log.Printf("[WARN] Discord API rate limited: %v attempt=%d retry=%t", limited, attempt+1, retry)
+		if !retry {
 			return err
 		}
 		timer := time.NewTimer(limited.delay)
@@ -90,10 +97,29 @@ func discordGet(ctx context.Context, accessToken, endpoint string, target any) e
 }
 
 type discordRateLimitError struct {
-	delay time.Duration
+	delay                                                         time.Duration
+	route                                                         string
+	retryAfter                                                    float64
+	global                                                        bool
+	scope, bucket, limit, remaining, resetAfter, ray, contentType string
+	code                                                          int
+	jsonBody                                                      bool
 }
 
-func (e *discordRateLimitError) Error() string { return "discord returned status 429" }
+func (e *discordRateLimitError) Error() string {
+	return fmt.Sprintf("discord returned status 429 method=GET route=%q retry_after_seconds=%g global=%t scope=%q bucket=%q limit=%q remaining=%q reset_after_seconds=%q code=%d cf_ray=%q content_type=%q json_body=%t",
+		e.route, e.retryAfter, e.global, e.scope, e.bucket, e.limit, e.remaining, e.resetAfter, e.code, e.ray, e.contentType, e.jsonBody)
+}
+
+// Only allowlisted diagnostic headers, bounded and quoted when logged. Never log
+// authorization headers, OAuth tokens, complete response bodies, or user profiles.
+func discordDiagnosticHeader(resp *http.Response, name string) string {
+	value := resp.Header.Get(name)
+	if len(value) > 128 {
+		value = value[:128]
+	}
+	return value
+}
 
 func discordGetAttempt(ctx context.Context, accessToken, endpoint string, target any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discordAPI+endpoint, nil)
@@ -112,16 +138,33 @@ func discordGetAttempt(ctx context.Context, accessToken, endpoint string, target
 	if resp.StatusCode == http.StatusTooManyRequests {
 		var limit struct {
 			RetryAfter float64 `json:"retry_after"`
+			Global     bool    `json:"global"`
+			Code       int     `json:"code"`
 		}
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&limit)
-		if seconds, err := strconv.ParseFloat(resp.Header.Get("Retry-After"), 64); err == nil && seconds > limit.RetryAfter {
+		decoded := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&limit) == nil
+		if !decoded || math.IsNaN(limit.RetryAfter) || math.IsInf(limit.RetryAfter, 0) || limit.RetryAfter < 0 {
+			limit.RetryAfter = 0
+		}
+		if seconds, err := strconv.ParseFloat(resp.Header.Get("Retry-After"), 64); err == nil && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) && seconds > limit.RetryAfter {
 			limit.RetryAfter = seconds
 		}
-		// Longer limits fail closed; never retry before Discord permits it.
-		if limit.RetryAfter <= 0 || limit.RetryAfter > 3 {
-			return &discordRateLimitError{}
+		limited := &discordRateLimitError{
+			route: req.URL.EscapedPath(), retryAfter: limit.RetryAfter,
+			global:      limit.Global || resp.Header.Get("X-RateLimit-Global") == "true",
+			scope:       discordDiagnosticHeader(resp, "X-RateLimit-Scope"),
+			bucket:      discordDiagnosticHeader(resp, "X-RateLimit-Bucket"),
+			limit:       discordDiagnosticHeader(resp, "X-RateLimit-Limit"),
+			remaining:   discordDiagnosticHeader(resp, "X-RateLimit-Remaining"),
+			resetAfter:  discordDiagnosticHeader(resp, "X-RateLimit-Reset-After"),
+			ray:         discordDiagnosticHeader(resp, "CF-Ray"),
+			contentType: discordDiagnosticHeader(resp, "Content-Type"),
+			code:        limit.Code, jsonBody: decoded,
 		}
-		return &discordRateLimitError{delay: time.Duration(limit.RetryAfter * float64(time.Second))}
+		// Longer limits fail closed; never retry before Discord permits it.
+		if limit.RetryAfter > 0 && limit.RetryAfter <= 3 {
+			limited.delay = time.Duration(math.Ceil(limit.RetryAfter * float64(time.Second)))
+		}
+		return limited
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("discord returned status %d", resp.StatusCode)

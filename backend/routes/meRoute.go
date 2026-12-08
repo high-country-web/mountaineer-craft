@@ -65,7 +65,7 @@ func RequireDiscordMember() gin.HandlerFunc {
 			return
 		}
 		if err != nil {
-			log.Printf("[ERROR] Discord access: membership check failed: %v", err)
+			log.Printf("[ERROR] Discord access: membership check failed method=%s route=%q: %v", c.Request.Method, c.FullPath(), err)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "membership_check_unavailable"})
 			return
 		}

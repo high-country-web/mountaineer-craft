@@ -2,6 +2,22 @@
 
 Copy `example.env` to `.env` and configure the existing Redis and Discord settings.
 
+## Diagnosing Discord rate limits
+
+After deploying the backend, filter its logs for `Discord API rate limited`.
+Each 429 logs the Discord route, retry delay in seconds, scope (`user`, `global`,
+or `shared` when supplied), global flag, bucket, limit/remaining counts, reset
+delay, Discord error code, Cloudflare ray ID, and response format. Missing
+headers appear as empty strings. The attempt number and `retry` flag show
+whether the backend will make its single short retry. The final membership
+failure also includes the website API route that triggered the check.
+
+Only selected bounded metadata is logged; credentials and raw response bodies
+are excluded. `json_body=false` with an HTML content type can help distinguish
+an edge/proxy response from Discord's normal JSON limit response. A 429 alone
+does not establish which rate limit was exceeded. See
+[Discord rate limits](https://github.com/discord/discord-api-docs/blob/main/developers/topics/rate-limits.mdx).
+
 ## Saved website accounts and Discord joining
 
 The existing Redis database also stores non-expiring `website:users:v1:*`
