@@ -4,6 +4,14 @@ Copy `example.env` to `.env` and configure the existing Redis and Discord settin
 
 ## Diagnosing Discord rate limits
 
+Membership checks share a successful result in Redis for 30 seconds, scoped to
+the required guild and a hash of the OAuth token. Concurrent checks in one
+backend process share a single Discord request, including its retry. The cache
+is bounded by its Redis TTL and is never used after expiry or on a cache error.
+Sessions and admin/payment permissions are still checked on each request.
+Leaving Discord can take up to 30 seconds to affect website access. Non-members
+and failed checks are not cached, so the manual join check can succeed immediately.
+
 After deploying the backend, filter its logs for `Discord API rate limited`.
 Each 429 logs the Discord route, retry delay in seconds, scope (`user`, `global`,
 or `shared` when supplied), global flag, bucket, limit/remaining counts, reset
@@ -302,7 +310,7 @@ The member-only `GET /me/minecraft` endpoint reads the signed-in user's immutabl
 Discord ID from their authenticated session and looks it up in DiscordSRV's live
 `accounts.aof` file, fetched through the Pterodactyl Client API or read locally.
 The frontend proxies this through `/api/account/minecraft`
-using the HttpOnly session cookie. Discord membership is still checked on every
+using the HttpOnly session cookie. Discord membership is still enforced on every
 request. Plan supplies public stats only; usernames are never used to verify links.
 
 ### Pterodactyl Client API (no mounts)

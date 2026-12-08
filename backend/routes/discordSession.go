@@ -3,6 +3,8 @@ package routes
 import (
 	"backend/utils"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 )
 
 const discordAPI = "https://discord.com/api/v10"
@@ -172,11 +175,65 @@ func discordGetAttempt(ctx context.Context, accessToken, endpoint string, target
 	return json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(target)
 }
 
+var membershipChecks singleflight.Group
+
+// Reuse a recent positive check across dashboard endpoints and backend restarts.
+// Session validity is checked separately on every request. Negative results are
+// not cached, so joining Discord can immediately unlock the account.
 func discordMembership(ctx context.Context, accessToken string) (bool, error) {
 	requiredGuild := os.Getenv("DISCORD_REQUIRED_GUILD_ID")
 	if requiredGuild == "" {
 		return false, errors.New("required guild is not configured")
 	}
+	if accessToken == "" {
+		return false, errDiscordUnauthorized
+	}
+	if utils.Rdb == nil {
+		return false, errors.New("membership cache unavailable")
+	}
+	identity := sha256.Sum256([]byte(requiredGuild + "\n" + accessToken))
+	key := "discord:membership:v1:" + hex.EncodeToString(identity[:])
+	read := func(ctx context.Context) (bool, error) {
+		value, err := utils.Rdb.Get(ctx, key).Result()
+		if errors.Is(err, redis.Nil) {
+			return false, nil
+		}
+		if err != nil {
+			return false, errors.New("membership cache unavailable")
+		}
+		return value == "member", nil
+	}
+	if member, err := read(ctx); member || err != nil {
+		return member, err
+	}
+	result := membershipChecks.DoChan(key, func() (any, error) {
+		// A cancelled browser request must not cancel the check shared by others.
+		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if member, err := read(checkCtx); member || err != nil {
+			return member, err
+		}
+		member, err := fetchDiscordMembership(checkCtx, accessToken, requiredGuild)
+		if err != nil || !member {
+			return member, err
+		}
+		if err := utils.Rdb.Set(checkCtx, key, "member", 30*time.Second).Err(); err != nil {
+			return false, errors.New("membership cache unavailable")
+		}
+		return true, nil
+	})
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case checked := <-result:
+		if checked.Err != nil {
+			return false, checked.Err
+		}
+		return checked.Val.(bool), nil
+	}
+}
+
+func fetchDiscordMembership(ctx context.Context, accessToken, requiredGuild string) (bool, error) {
 	// Discord returns up to 200 guilds, the maximum for a non-bot user.
 	var guilds []struct {
 		ID string `json:"id"`
