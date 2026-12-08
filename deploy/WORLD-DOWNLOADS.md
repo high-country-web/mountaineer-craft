@@ -1,23 +1,23 @@
-# Nightly world downloads
+# Manual world downloads
 
-The Discord bot creates one world-only ZIP each night using the Pterodactyl
-Client API, then replaces `mountaineer-latest.zip` in a private R2 bucket. No SSH
+The Discord bot creates a world-only ZIP when an administrator starts a backup
+from `/admin`, using the Pterodactyl Client API. It then replaces `mountaineer-latest.zip` in a private R2 bucket. No SSH
 access is needed. This job is disabled by default.
 
 ## Configure Coolify
 
 Use **one bot instance**, with its existing persistent `bot-state` volume. The
 job prevents overlap inside that instance; it does not support multiple replicas
-or another deployment running the same job. Keep the old Pterodactyl restart
-schedule enabled until the new code is deployed and configured, then disable
-that schedule before enabling this job.
+or another deployment running the same job. There are no automatic backup
+starts. Its one-minute timer performs recovery and cleanup only. Existing Panel
+schedules are separate; review them yourself if you no longer want automatic restarts.
 
 Set these environment variables on the Compose resource:
 
 ```dotenv
 WORLD_BACKUP_ENABLED=false
-WORLD_BACKUP_TIME=00:00
-WORLD_BACKUP_TIMEZONE=America/New_York
+WORLD_BACKUP_CONTROL_TOKEN=shared-random-secret-at-least-32-characters
+WORLD_BACKUP_REQUEST_CHANNEL_ID=1579739640573984858
 WORLD_BACKUP_FOLDERS=world,world_nether,world_the_end
 WORLD_BACKUP_OFFLINE_MINUTES=30
 WORLD_BACKUP_MAX_BYTES=107374182400
@@ -40,18 +40,15 @@ The ZIP preserves server world folder layout. Paper/Bukkit dimension folders
 may need rearranging for single-player; this job does not convert their layout.
 World data includes player inventories, positions and world metadata.
 
-The configured time starts the 15-minute restart warnings: with `00:00`, warnings
-start around midnight, the five-minute warning follows around 00:10, and shutdown
-begins around 00:15. Each warning is sent in Minecraft and through DiscordSRV's
-`broadcast` command. DiscordSRV must be installed and configured for broadcasts.
-The worker then stops Minecraft gracefully; a separate kick task is unnecessary.
-Timing follows the worker's actual start and may vary with polling and API latency.
+Starting a backup from the dashboard starts 15-minute restart warnings in
+Minecraft and through DiscordSRV's `broadcast` command. Minecraft is then stopped
+gracefully and stays offline until the Pterodactyl world capture finishes. This
+can take several minutes or longer for large worlds. It is not a filesystem
+snapshot. The server restarts before ZIP conversion and R2 upload begin.
 
-Midnight uses Eastern local time, including daylight saving time. For fixed
-UTC-5 year-round, use `Etc/GMT+5` instead. The job checks once a minute and starts
-only within five minutes of the configured time. A persistent local-date marker
-prevents duplicate starts after bot restarts. Missed nights are skipped, and a
-failed attempt is not automatically repeated that night.
+`WORLD_BACKUP_ENABLED=true` enables the manual admin action; it does not enable
+a nightly schedule. Legacy `WORLD_BACKUP_TIME` and `WORLD_BACKUP_TIMEZONE` values
+are ignored and can be removed. Startup never starts a new capture.
 
 The existing `PTERODACTYL_PANEL_URL`, `PTERODACTYL_MINECRAFT_SERVER_ID` (short
 8-character ID), and `PTERODACTYL_CLIENT_API_KEY` settings are shared with the
@@ -76,7 +73,7 @@ needed (maximum 500 GiB). The ZIP streams to a temporary file inside
 enough free disk space for that file plus headroom. R2 uploads use two 64 MiB
 parts concurrently. Pterodactyl also needs room for its temporary backup.
 
-## Nightly sequence and recovery
+## Manual backup sequence and recovery
 
 1. Validate configuration, R2 bucket access and world folder availability.
 2. Confirm Minecraft is running and announce the restart in Minecraft and Discord
@@ -125,8 +122,8 @@ authorized Discord administrators can use **Create fresh world download** on
 restart warnings, graceful stop, capture, restart, and publication run in the bot.
 The dashboard shows each phase and the last successful publication time; the
 process continues after closing the page. The same in-process lock protects
-manual runs, nightly runs, and recovery. Only one bot instance is supported.
-Manual runs do not reset the nightly schedule or its date marker.
+manual runs and recovery. Only one bot instance is supported.
+Leaving this page does not cancel a backup that has already started.
 
 The action replaces `mountaineer-latest.zip`; it does not add a historical copy.
 If a request times out, refresh status before retrying. A bot restart recovers
@@ -135,13 +132,35 @@ the server but does not automatically repeat an interrupted manual backup.
 Run `npm run build` in `bot`, and `go test ./...` in `backend`.
 Deploy the matching frontend, backend and bot versions. Confirm the folder names,
 backup slot, disk capacity and credentials above. To test, choose a maintenance
-time a few minutes ahead, disable the old restart schedule, and set
-`WORLD_BACKUP_ENABLED=true`. This performs a real restart. Watch bot logs and
-the Panel; verify Minecraft returns online and the private ZIP appears in R2.
-Allow 15 minutes for warnings before shutdown, plus capture and publishing time.
-Download and inspect the ZIP from an authorized sandbox administrator account.
-Then restore `WORLD_BACKUP_TIME=00:00`. Test failures keep the night's date marker;
-choose the next day for another attempt rather than deleting recovery state.
+window, set `WORLD_BACKUP_ENABLED=true`, and use the admin button. This performs
+a real restart. Watch bot logs and the Panel; verify Minecraft returns online
+and the private ZIP appears in R2. Allow 15 minutes for warnings before shutdown,
+plus capture and publishing time. Download and inspect the ZIP from an authorized
+sandbox administrator account. Do not delete recovery state after failures.
+
+## Member requests and Discord notifications
+
+Signed-in Discord members can use **Request updated world download** on
+`/me/downloads`, including members without purchased download access. Requesting
+does not grant download access or start a backup. An admin decides when to use
+the existing dashboard button.
+
+Compose sends notifications to channel `1579739640573984858` by default through
+the existing helper bot. `WORLD_BACKUP_REQUEST_CHANNEL_ID` can select another
+channel. The backend receives `WORLD_BACKUP_REQUEST_BOT_TOKEN` from the existing
+Compose `DISCORD_TOKEN`; no extra bot or webhook is required. Outside Compose,
+set these two backend settings explicitly. The helper bot needs **View Channel**
+and **Send Messages** in the destination channel.
+
+Notifications identify the requester and mention valid `ADMIN_DISCORD_IDS` only;
+requesters cannot supply message content or mention targets. Discord confirms
+message creation before the website reports success. Redis limits successful
+requests to one per account per day and one channel notification every 15 minutes.
+Concurrent requests reserve both limits atomically. Failed or ambiguous delivery
+keeps a one-minute reservation to discourage immediate duplicate sends.
+`GET/POST /me/world-backup-request` require a session and Discord membership;
+the website POST proxy also requires a matching Origin. These routes are separate
+from billing and never invoke the bot's backup-start endpoint.
 
 The existing live Stripe download checkout block remains in place until delivery
 has been verified in production. Purchased/test access is checked again on each
