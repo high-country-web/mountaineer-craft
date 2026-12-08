@@ -81,6 +81,7 @@ func authRoute(c *gin.Context) {
 	var tokenResponse struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int64  `json:"expires_in"`
+		Scope       string `json:"scope"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tokenResponse); err != nil || tokenResponse.AccessToken == "" || tokenResponse.ExpiresIn <= 0 {
 		log.Print("[ERROR] Discord sign-in: invalid token response")
@@ -99,6 +100,25 @@ func authRoute(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "membership_check_unavailable"})
 		return
 	}
+	if !inGuild && os.Getenv("DISCORD_OAUTH_BOT_TOKEN") != "" {
+		consented := false
+		for _, scope := range strings.Fields(tokenResponse.Scope) {
+			if scope == "guilds.join" {
+				consented = true
+			}
+		}
+		if consented {
+			if err := joinDiscordGuild(c.Request.Context(), user.ID, tokenResponse.AccessToken); err != nil {
+				// Keep the manual invite flow available; never expose credentials or provider bodies.
+				log.Print("[WARN] Discord sign-in: automatic join failed; using manual invite flow")
+			} else {
+				inGuild, err = discordMembership(c.Request.Context(), tokenResponse.AccessToken)
+				if err != nil {
+					inGuild = false
+				}
+			}
+		}
+	}
 	ttl := 24 * time.Hour
 	if tokenResponse.ExpiresIn < int64(ttl.Seconds()) {
 		ttl = time.Duration(tokenResponse.ExpiresIn) * time.Second
@@ -107,6 +127,12 @@ func authRoute(c *gin.Context) {
 	if err := saveDiscordSession(c.Request.Context(), sessionID, discordSession{AccessToken: tokenResponse.AccessToken, User: user}, ttl); err != nil {
 		log.Print("[ERROR] Discord sign-in: could not save Redis session")
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "session_unavailable"})
+		return
+	}
+	if err := recordWebsiteLogin(c.Request.Context(), user); err != nil {
+		log.Print("[ERROR] Discord sign-in: could not save website account")
+		_ = deleteDiscordSession(c.Request.Context(), sessionID)
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "account_unavailable"})
 		return
 	}
 	claims := jwt.RegisteredClaims{

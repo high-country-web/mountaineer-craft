@@ -1,9 +1,14 @@
 package routes
 
 import (
+	"backend/utils"
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"github.com/redis/go-redis/v9"
 	"io"
 	"log"
 	"net/http"
@@ -11,12 +16,14 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 type minecraftAccounts struct {
+	mu       sync.Mutex
 	path     string
 	endpoint string
 	apiKey   string
@@ -114,31 +121,80 @@ func readMinecraftLinks(reader io.Reader) (map[string]string, error) {
 	return links, nil
 }
 
+type minecraftLinkSnapshot struct {
+	Links     map[string]string `json:"links"`
+	CheckedAt time.Time         `json:"checked_at"`
+}
+
+// Cache the verified DiscordSRV snapshot durably across logins and redeploys.
+// Revalidate every five minutes; stale links never authorize an account.
 func (accounts *minecraftAccounts) lookup(ctx context.Context, discordID string) (string, error) {
+	accounts.mu.Lock()
+	defer accounts.mu.Unlock()
 	if accounts.err != nil {
 		return "", accounts.err
+	}
+	if utils.Rdb == nil {
+		return "", errors.New("account database unavailable")
+	}
+	identity := sha256.Sum256([]byte(accounts.endpoint + "\n" + accounts.path))
+	key := "website:minecraft-links:v1:" + hex.EncodeToString(identity[:])
+	var snapshot minecraftLinkSnapshot
+	data, err := utils.Rdb.Get(ctx, key).Bytes()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return "", errors.New("account database unavailable")
+	}
+	fresh := err == nil && json.Unmarshal(data, &snapshot) == nil && snapshot.Links != nil &&
+		!snapshot.CheckedAt.After(time.Now()) && time.Since(snapshot.CheckedAt) < 5*time.Minute
+	if fresh && snapshot.Links[discordID] == "" && time.Since(snapshot.CheckedAt) >= 30*time.Second {
+		fresh = false
+	}
+	if !fresh {
+		links, err := accounts.readLinks(ctx)
+		if err != nil {
+			return "", err
+		}
+		snapshot = minecraftLinkSnapshot{Links: links, CheckedAt: time.Now().UTC()}
+		data, err = json.Marshal(snapshot)
+		if err != nil {
+			return "", err
+		}
+		if err := utils.Rdb.Set(ctx, key, data, 0).Err(); err != nil {
+			return "", errors.New("account database unavailable")
+		}
+	}
+	uuid := snapshot.Links[discordID]
+	if err := recordMinecraftLink(ctx, discordID, uuid, snapshot.CheckedAt); err != nil {
+		return "", err
+	}
+	return uuid, nil
+}
+
+func (accounts *minecraftAccounts) readLinks(ctx context.Context) (map[string]string, error) {
+	if accounts.err != nil {
+		return nil, accounts.err
 	}
 	var reader io.ReadCloser
 	if accounts.endpoint != "" {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, accounts.endpoint, nil)
 		if err != nil {
-			return "", errors.New("invalid account request")
+			return nil, errors.New("invalid account request")
 		}
 		req.Header.Set("Authorization", "Bearer "+accounts.apiKey)
 		req.Header.Set("Accept", "application/vnd.pterodactyl.v1+json")
 		response, err := accounts.client.Do(req)
 		if err != nil {
-			return "", errors.New("panel account lookup unavailable")
+			return nil, errors.New("panel account lookup unavailable")
 		}
 		if response.StatusCode != http.StatusOK {
 			response.Body.Close()
-			return "", errors.New("panel account lookup failed")
+			return nil, errors.New("panel account lookup failed")
 		}
 		reader = response.Body
 	} else {
 		file, err := os.Open(accounts.path)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		reader = file
 	}
@@ -147,13 +203,13 @@ func (accounts *minecraftAccounts) lookup(ctx context.Context, discordID string)
 	const maxSize = 16 << 20
 	data, err := io.ReadAll(io.LimitReader(reader, maxSize+1))
 	if err != nil || len(data) > maxSize || (len(data) > 0 && data[len(data)-1] != '\n') {
-		return "", errors.New("account file unavailable or incomplete")
+		return nil, errors.New("account file unavailable or incomplete")
 	}
 	links, err := readMinecraftLinks(strings.NewReader(string(data)))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return links[discordID], nil
+	return links, nil
 }
 
 func (accounts *minecraftAccounts) handler(directory *playerDirectory) gin.HandlerFunc {

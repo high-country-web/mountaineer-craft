@@ -36,6 +36,10 @@ func adminRoutes(parent *gin.Engine) {
 	admin := parent.Group("/admin", RequireSession(), RequireDiscordMember(), requireAdmin())
 	storage := newStorageScanner()
 	stats := newPanelStatsClient()
+	backups := newBackupControl()
+	admin.GET("/world-backup", backups.handle)
+	admin.POST("/world-backup", backups.handle)
+	admin.GET("/users", websiteUsers)
 	admin.GET("/storage", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 		current, err := stats.fetch(c.Request.Context())

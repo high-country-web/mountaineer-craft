@@ -2,6 +2,37 @@
 
 Copy `example.env` to `.env` and configure the existing Redis and Discord settings.
 
+## Saved website accounts and Discord joining
+
+The existing Redis database also stores non-expiring `website:users:v1:*`
+records: Discord ID/name, first and last sign-in, login count, and the last
+verified Minecraft UUID/check time. OAuth tokens remain in separate expiring
+sessions. `GET /admin/users?page=0` lists 50 users at a time, ordered by latest
+login, behind the existing session, live membership, and admin guards. The
+dashboard begins recording users on their next successful login after deployment;
+it cannot reconstruct old expired sessions. The list is login history, not a
+live online-user list.
+
+Verified DiscordSRV link snapshots are stored in Redis under
+`website:minecraft-links:v1:*`, scoped to their configured source. Returning
+users reuse that snapshot across sessions and backend restarts. Linked accounts
+revalidate within five minutes; missing links revalidate after 30 seconds. An
+expired snapshot must be refreshed successfully before returning a link. Discord
+membership and purchase entitlements are still checked independently. Redis AOF
+and `redis-data` preserve accounts across redeploys; back up that volume and do
+not delete it. Redis should use `maxmemory-policy noeviction`.
+
+Website OAuth now requests `guilds.join` along with identity, email, and guild
+access. To enable automatic joining on login, set `DISCORD_OAUTH_BOT_TOKEN` on
+the backend to the **bot token from the website's `DISCORD_CLIENT_ID`
+application**. The helper bot belongs to a separate application in the example
+configuration, so its token cannot be substituted. Invite the OAuth application's
+bot to `DISCORD_REQUIRED_GUILD_ID` with **Create Instant Invite** permission.
+Discord displays consent for the join scope. Only users who consented and are
+not already members are added. Join failures retain the manual invite flow.
+Membership screening remains in Discord; joining does not bypass it. See
+[Discord Add Guild Member](https://github.com/discord/discord-api-docs/blob/main/developers/resources/guild.mdx#add-guild-member).
+
 ## Stripe payments and donations
 
 The public website `/support` page offers a $5 USD one-time download unlock and
@@ -137,8 +168,8 @@ real donations can be enabled independently. No real payment was made during dev
 `/admin` on the website requires Discord sign-in, current server membership, and
 an exact Discord user ID in the Go backend's comma-separated `ADMIN_DISCORD_IDS`.
 Set `ADMIN_DISCORD_IDS=338192747754160138` for the designated administrator.
-An empty allowlist denies everyone. The backend enforces these checks on both
-`GET /admin/storage` and `POST /admin/storage/scan`; hiding the navigation link
+An empty allowlist denies everyone. The backend enforces these checks on
+`/admin/users`, `/admin/world-backup`, and the storage routes; hiding the navigation link
 is not the access control. The frontend forwards only its HttpOnly session token.
 
 The admin page shows Panel resource totals and a manually started background
@@ -326,9 +357,9 @@ account mappings to the frontend. If the API runs on another machine, it needs
 a live shared mount; copying this file once will leave unlink/relink data stale.
 Restart the Go backend after configuring the path.
 
-The reader replays link and removal records on every request, including removals
-by Discord ID, UUID, or both. It never modifies DiscordSRV's files and does not
-fall back to username guesses or stale mappings when reading fails. Missing,
+When refreshing the saved snapshot, the reader replays link and removal records,
+including removals by Discord ID, UUID, or both. It never modifies DiscordSRV's files and does not
+fall back to username guesses or an expired snapshot when reading fails. Missing,
 malformed, conflicting, oversized (over 16 MiB), or incomplete files return a
 generic 503. A brief 503 during DiscordSRV compaction can be retried. Empty files
 mean no linked accounts. Missing configuration returns `not_configured`.
