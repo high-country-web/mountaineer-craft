@@ -1,5 +1,6 @@
 import { Box, Flex, Link, Text } from "@chakra-ui/react";
 import { LuExternalLink } from "react-icons/lu";
+import NextLink from "next/link";
 
 export default function Footer() {
   return (
@@ -18,17 +19,17 @@ export default function Footer() {
         <Box>
           <Text>Mountaineer Craft · A place to build. A place to belong.</Text>
           <Text fontSize="12px">Not affiliated with Mojang or Microsoft.</Text>
-          <Link href="/faq" color="#cccccc" fontSize="12px" _hover={{ color: "#ffcc00" }}>
-            Frequently asked questions
+          <Link asChild color="#cccccc" fontSize="12px" _hover={{ color: "#ffcc00" }}>
+            <NextLink href="/faq">Frequently asked questions</NextLink>
           </Link>
           <Link
-            href="/support"
+            asChild
             display="block"
             color="#cccccc"
             fontSize="14px"
             _hover={{ color: "#ffcc00" }}
           >
-            Support & world downloads
+            <NextLink href="/support">Support & world downloads</NextLink>
           </Link>
         </Box>
         <Text flexShrink={0}>

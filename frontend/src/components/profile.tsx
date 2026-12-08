@@ -244,9 +244,7 @@ export default function Profile({ user }: { user: ProfileUser }) {
             ].map(({ label, description, href, icon: ResourceIcon, external }) => (
               <Link
                 key={href}
-                href={href}
-                target={external ? "_blank" : undefined}
-                rel={external ? "noopener noreferrer" : undefined}
+                asChild
                 display="flex"
                 flexDirection="column"
                 alignItems="flex-start"
@@ -259,18 +257,25 @@ export default function Profile({ user }: { user: ProfileUser }) {
                 textDecoration="none"
                 _hover={{ borderColor: "#ffcc0060", bg: "#1a1a1a" }}
               >
-                <Flex w="full" align="center" justify="space-between" color={gold}>
-                  <ResourceIcon size={20} />
-                  <LuArrowUpRight size={16} />
-                </Flex>
-                <Box>
-                  <Text fontSize="15px" fontWeight="600" mb={1}>
-                    {label}
-                  </Text>
-                  <Text fontSize="13px" color="#aaaaaa" lineHeight="1.6">
-                    {description}
-                  </Text>
-                </Box>
+                <NextLink
+                  href={href}
+                  prefetch={href.startsWith("/me") ? false : undefined}
+                  target={external ? "_blank" : undefined}
+                  rel={external ? "noopener noreferrer" : undefined}
+                >
+                  <Flex w="full" align="center" justify="space-between" color={gold}>
+                    <ResourceIcon size={20} />
+                    <LuArrowUpRight size={16} />
+                  </Flex>
+                  <Box>
+                    <Text fontSize="15px" fontWeight="600" mb={1}>
+                      {label}
+                    </Text>
+                    <Text fontSize="13px" color="#aaaaaa" lineHeight="1.6">
+                      {description}
+                    </Text>
+                  </Box>
+                </NextLink>
               </Link>
             ))}
           </Grid>

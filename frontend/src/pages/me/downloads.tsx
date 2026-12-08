@@ -1,4 +1,5 @@
 import Head from "next/head";
+import WorldBackupRequestCard from "@/components/world-backup-request";
 import NextLink from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Flex, Grid, Heading, Link, Spinner, Text } from "@chakra-ui/react";
@@ -111,8 +112,10 @@ export default function WorldDownloadsPage() {
       </Head>
       <Box maxW="1100px" mx="auto">
         <Flex gap={5} mb={8}>
-          <Link href="/me" color="#bbbbbb">
-            Your profile
+          <Link asChild color="#bbbbbb">
+            <NextLink href="/me" prefetch={false}>
+              Your profile
+            </NextLink>
           </Link>
           <Link asChild color="#bbbbbb">
             <NextLink href="/support">Support the server</NextLink>
@@ -149,6 +152,7 @@ export default function WorldDownloadsPage() {
             </Text>
           </Box>
         )}
+        <WorldBackupRequestCard />
         {error && (
           <Box role="alert" mb={6}>
             <Text color="#ffba93">{error}</Text>

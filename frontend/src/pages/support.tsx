@@ -1,4 +1,5 @@
 import Head from "next/head";
+import NextLink from "next/link";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Flex, Grid, Heading, Input, Link, Text } from "@chakra-ui/react";
@@ -22,6 +23,10 @@ const panel = {
 export default function SupportPage() {
   const { user, loading } = useSession();
   const router = useRouter();
+  const userID = user?.id;
+  const routerReady = router.isReady;
+  const checkout = router.query.checkout;
+  const replaceRoute = router.replace;
   const [config, setConfig] = useState<BillingConfig | null>(null);
   const [account, setAccount] = useState<BillingAccount | null>(null);
   const [amount, setAmount] = useState("5");
@@ -57,23 +62,26 @@ export default function SupportPage() {
     }
   }, []);
   useEffect(() => {
-    void readConfig();
+    const initial = window.setTimeout(() => void readConfig(), 0);
+    return () => window.clearTimeout(initial);
   }, [readConfig]);
   useEffect(() => {
-    setAccount(null);
-    if (user && canUseBilling) void readAccount().catch((failure) => setError(failure.message));
-  }, [user?.id, canUseBilling, readAccount]);
+    const initial = window.setTimeout(() => {
+      setAccount(null);
+      if (userID && canUseBilling) void readAccount().catch((failure) => setError(failure.message));
+    }, 0);
+    return () => window.clearTimeout(initial);
+  }, [userID, canUseBilling, readAccount]);
   const sessionID = typeof router.query.session_id === "string" ? router.query.session_id : "";
   useEffect(() => {
     if (!canUseBilling) {
-      setReceipt("");
-      return;
+      const reset = window.setTimeout(() => setReceipt(""), 0);
+      return () => window.clearTimeout(reset);
     }
-    if (!router.isReady || !user || router.query.checkout !== "success" || !sessionID) return;
+    if (!routerReady || !userID || checkout !== "success" || !sessionID) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
-    setReceipt("Verifying your payment with Stripe…");
     async function verify(attempt: number) {
       try {
         const response = await fetch(
@@ -88,7 +96,7 @@ export default function SupportPage() {
           );
         if (data.status === "paid") {
           if (data.kind === "downloads") {
-            await router.replace("/me/downloads");
+            await replaceRoute("/me/downloads");
             return;
           }
           setReceipt("Payment verified. Thank you for supporting Mountaineer Craft!");
@@ -106,13 +114,16 @@ export default function SupportPage() {
           );
       }
     }
-    void verify(0);
+    timer = setTimeout(() => {
+      setReceipt("Verifying your payment with Stripe…");
+      void verify(0);
+    }, 0);
     return () => {
       active = false;
       controller.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [router.isReady, router.query.checkout, sessionID, user?.id, canUseBilling, readAccount]);
+  }, [routerReady, checkout, sessionID, userID, canUseBilling, readAccount, replaceRoute]);
 
   async function openStripe(kind: "downloads" | "donation" | "portal") {
     setError("");
@@ -251,7 +262,9 @@ export default function SupportPage() {
             </Text>
             {canUseBilling && user && account?.downloads_unlocked ? (
               <Button asChild w="full" bg="#ffcc00" color="#111">
-                <Link href="/me/downloads">Open your world library</Link>
+                <NextLink href="/me/downloads" prefetch={false}>
+                  Open your world library
+                </NextLink>
               </Button>
             ) : (
               <Button
@@ -364,8 +377,10 @@ export default function SupportPage() {
               {busy === "portal" ? "Opening…" : "Manage billing & monthly donations"}
             </Button>
           )}
-          <Link href="/me" color="#bbbbbb">
-            Your account
+          <Link asChild color="#bbbbbb">
+            <NextLink href="/me" prefetch={false}>
+              Your account
+            </NextLink>
           </Link>
           {!config && (
             <Button variant="plain" color="#ffcc00" onClick={() => void readConfig()}>

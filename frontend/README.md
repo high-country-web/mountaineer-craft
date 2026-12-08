@@ -125,9 +125,13 @@ removes access at the next check. Signing out revokes the Redis session.
 The navbar retains the last verified identity during navigation, rechecks, and
 temporary service failures. This does not grant account access: the member gate
 still requires a successful check for the current page. A 401, 403, or explicit
-logout clears that identity. Protected navigation links use ordinary browser
-navigation to avoid both viewport and hover prefetching of access checks,
-and focus/timer events do not overlap an active client check. The backend retries
+logout clears that identity. Protected navigation links use Next.js navigation
+with viewport prefetch disabled. Background focus/timer checks keep a verified
+page mounted so its widgets retain state and do not repeat their initial loads.
+Focus checks within 30 seconds of a successful check are skipped, and
+focus/timer events do not overlap an active client check. New protected routes
+still wait for their own check, and backend API authorization remains enforced.
+The backend retries
 a Discord 429 once when its retry delay is at most three seconds, within a total
 ten-second request deadline. Longer limits and provider outages still fail closed
 without deleting the browser session. Backend logs distinguish membership-check

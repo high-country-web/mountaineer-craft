@@ -27,13 +27,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let controller: AbortController | undefined;
     let active = true;
     let verifying = false;
+    let lastVerifiedAt = 0;
     const protectedPage = requiresMembership(router.pathname);
-    async function verify() {
-      if (verifying) return;
+    async function verify(background = false) {
+      if (verifying || (background && Date.now() - lastVerifiedAt < 30000)) return;
       verifying = true;
       controller = new AbortController();
       const signal = controller.signal;
-      setSession((previous) => ({ ...previous, checkedPath: null, loading: true }));
+      // Keep a verified page mounted during background checks so widgets retain
+      // their state instead of mounting again and repeating their data requests.
+      setSession((previous) =>
+        previous.user && previous.checkedPath === router.asPath
+          ? previous
+          : { ...previous, checkedPath: null, loading: true },
+      );
       const next = encodeURIComponent(safeReturnTo(router.asPath));
       try {
         const response = await fetch("/api/auth/session", { cache: "no-store", signal });
@@ -50,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!response.ok) throw new Error("Membership check unavailable");
         const user = await response.json();
         if (user.in_guild !== true) throw new Error("Invalid membership response");
+        lastVerifiedAt = Date.now();
         if (active && !signal.aborted)
           setSession({ user, checkedPath: router.asPath, loading: false });
       } catch {
@@ -61,17 +69,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         verifying = false;
       }
     }
-    void verify();
+    const initial = window.setTimeout(() => void verify(), 0);
     const onFocus = () => {
-      void verify();
+      void verify(true);
     };
     window.addEventListener("focus", onFocus);
     // Revalidate while a page remains open, as well as on navigation and focus.
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void verify();
+      if (document.visibilityState === "visible") void verify(true);
     }, 60000);
     return () => {
       active = false;
+      window.clearTimeout(initial);
       controller?.abort();
       window.removeEventListener("focus", onFocus);
       window.clearInterval(interval);

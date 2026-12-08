@@ -122,11 +122,13 @@ export default function Navbar() {
           </Link>
           {user?.is_admin && (
             <Link
-              href="/admin"
+              asChild
               aria-current={pathname === "/admin" ? "page" : undefined}
               color={pathname === "/admin" ? "#ffcc00" : "#cccccc"}
             >
-              Admin
+              <NextLink href="/admin" prefetch={false}>
+                Admin
+              </NextLink>
             </Link>
           )}
           <Link
@@ -149,12 +151,16 @@ export default function Navbar() {
             px={{ base: "10px", sm: "12px", md: "18px" }}
             _hover={{ bg: "#ffffff10" }}
           >
-            <Link href={user ? "/me" : "/login"} aria-label={user ? "My profile" : "Log in"}>
+            <NextLink
+              href={user ? "/me" : "/login"}
+              prefetch={false}
+              aria-label={user ? "My profile" : "Log in"}
+            >
               <LuLogIn />
               <Box as="span" display={{ base: "none", sm: "inline" }}>
                 {user ? "My profile" : "Log in"}
               </Box>
-            </Link>
+            </NextLink>
           </Button>
         </Flex>
       </Flex>
