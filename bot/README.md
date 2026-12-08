@@ -144,3 +144,9 @@ Deploy the updated bot and restart it once to load these changes. Later expired
 Plan sessions recover automatically; a normal session expiry no longer needs a
 bot restart. Persistent HTML responses after re-login usually require checking
 the configured Plan URL, reverse proxy, or API-account permissions.
+
+## Nightly world ZIPs
+
+The optional `worldBackup` job captures world folders through Pterodactyl and
+replaces the private R2 download each night. It defaults to midnight Eastern and
+stays disabled until configured. See [setup and recovery](../deploy/WORLD-DOWNLOADS.md).

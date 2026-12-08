@@ -4,3 +4,4 @@ dist
 src/data/hash.txt
 src/data/plugin-update-state.json
 src/data/plugin-update-state.json.tmp
+state/
