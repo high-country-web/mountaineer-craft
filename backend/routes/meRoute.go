@@ -81,6 +81,9 @@ func meRoute(me *gin.RouterGroup, directory *playerDirectory) {
 	me.Use(RequireSession(), RequireDiscordMember())
 	accounts := newMinecraftAccounts()
 	me.GET("/minecraft", accounts.handler(directory))
+	requests := newWorldBackupRequests()
+	me.GET("/world-backup-request", requests.status)
+	me.POST("/world-backup-request", requests.request)
 	me.GET("", func(c *gin.Context) {
 		session := c.MustGet("discord_session").(discordSession)
 		c.JSON(http.StatusOK, gin.H{"id": session.User.ID, "username": session.User.Username, "email": session.User.Email, "avatar": session.User.Avatar, "in_guild": true, "is_admin": isAdmin(session.User.ID)})

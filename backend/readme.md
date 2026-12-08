@@ -127,7 +127,7 @@ routes are `POST /billing/checkout`, `GET /billing/account`, `GET /billing/statu
 Their website proxies are `/api/billing/{action}`.
 The download endpoint rechecks purchase access, validates the archive key, and
 returns a 15-minute private R2 download URL. See
-[nightly world ZIP setup](../deploy/WORLD-DOWNLOADS.md) for automatic publishing.
+[manual world ZIP setup](../deploy/WORLD-DOWNLOADS.md) for administrator-triggered publishing.
 Browser POSTs require a matching Origin. Checkout amounts, product selection,
 Discord ownership, success/cancel destinations, and customer identity are set or
 validated by the backend. Checkout creation is rate-limited per user and uses
@@ -399,3 +399,16 @@ Users sign in with the same Discord account they verified in Minecraft; existing
 links appear automatically, with no second verification code. Users without an
 existing link follow the server's Minecraft-to-Discord code process first.
 Deploy the backend, frontend, and bot together; restart the bot to register `/link`.
+
+## World download update requests
+
+`GET/POST /me/world-backup-request` let signed-in Discord members request a new
+world download. The POST sends a notification through the helper bot to
+`WORLD_BACKUP_REQUEST_CHANNEL_ID`, defaulted by Compose to `1579739640573984858`.
+Compose maps its existing `DISCORD_TOKEN` to the backend's
+`WORLD_BACKUP_REQUEST_BOT_TOKEN`; outside Compose supply that token explicitly.
+The bot must be able to view the channel and send messages. Notifications mention
+configured admins and identify the requester. Requests never start a backup and
+do not require or grant a download purchase. Cooldowns in Redis survive redeploys:
+one successful request per member per day, with a shared 15-minute notification
+cooldown. See [setup and recovery](../deploy/WORLD-DOWNLOADS.md).
