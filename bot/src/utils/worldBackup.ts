@@ -383,6 +383,27 @@ export async function captureWorld(
   }
 }
 
+export async function announceRestart(
+  panel: Panel,
+  clock = { now: Date.now, wait: (milliseconds: number) => sleep(milliseconds) },
+): Promise<void> {
+  const shutdownAt = clock.now() + 15 * 60000;
+  const announce = async (minecraft: string, discord: string) => {
+    if ((await powerState(panel)) !== "running")
+      throw new Error("Server stopped during restart announcement; job skipped");
+    // Send commands individually: the Panel console API accepts one command per request.
+    await panel.request("/command", "POST", { command: `say ${minecraft}` });
+    await panel.request("/command", "POST", {
+      command: `discordsrv broadcast :warning: **${discord}** :warning:`,
+    });
+  };
+  await announce("§6⚠ Restart in 15 minutes!", "The server will restart in 15 minutes!");
+  await clock.wait(Math.max(0, shutdownAt - 5 * 60000 - clock.now()));
+  await announce("§e⚠ Restart in 5 minutes!", "The server will restart in 5 minutes!");
+  await clock.wait(Math.max(0, shutdownAt - clock.now()));
+  await announce("§e⚠ Server Restarting!", "The server is now restarting!");
+}
+
 export async function runBackup(
   config: BackupConfig,
   state: BackupState,
@@ -399,10 +420,7 @@ export async function runBackup(
     await checkBackupSlot(panel);
     if ((await powerState(panel)) !== "running")
       throw new Error("Server is not running; nightly restart skipped");
-    await panel.request("/command", "POST", {
-      command: "say Nightly world backup: restarting in 60 seconds.",
-    });
-    await sleep(60000);
+    await announceRestart(panel);
     if ((await powerState(panel)) !== "running")
       throw new Error("Server stopped during restart announcement; job skipped");
     await captureWorld(config, state, panel, ignored);

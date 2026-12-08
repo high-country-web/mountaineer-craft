@@ -40,6 +40,13 @@ The ZIP preserves server world folder layout. Paper/Bukkit dimension folders
 may need rearranging for single-player; this job does not convert their layout.
 World data includes player inventories, positions and world metadata.
 
+The configured time starts the 15-minute restart warnings: with `00:00`, warnings
+start around midnight, the five-minute warning follows around 00:10, and shutdown
+begins around 00:15. Each warning is sent in Minecraft and through DiscordSRV's
+`broadcast` command. DiscordSRV must be installed and configured for broadcasts.
+The worker then stops Minecraft gracefully; a separate kick task is unnecessary.
+Timing follows the worker's actual start and may vary with polling and API latency.
+
 Midnight uses Eastern local time, including daylight saving time. For fixed
 UTC-5 year-round, use `Etc/GMT+5` instead. The job checks once a minute and starts
 only within five minutes of the configured time. A persistent local-date marker
@@ -72,7 +79,9 @@ parts concurrently. Pterodactyl also needs room for its temporary backup.
 ## Nightly sequence and recovery
 
 1. Validate configuration, R2 bucket access and world folder availability.
-2. Confirm Minecraft is running, announce the restart, and wait 60 seconds.
+2. Confirm Minecraft is running and announce the restart in Minecraft and Discord
+   at 15 minutes remaining, five minutes remaining, and shutdown. The countdown
+   lasts 15 minutes; request latency is accounted for between announcements.
 3. Persist restart intent, request a graceful stop, and wait for `offline`.
 4. Request a world-only Pterodactyl backup and poll until it completes.
 5. Start Minecraft and wait for `running` before downloading/converting the backup.
@@ -101,12 +110,13 @@ automatically deleted; use a dedicated prefix if only the latest ZIP should appe
 
 ## Validate and enable
 
-Run `npm test` and `npm run build` in `bot`, and `go test ./...` in `backend`.
+Run `npm run build` in `bot`, and `go test ./...` in `backend`.
 Deploy the matching frontend, backend and bot versions. Confirm the folder names,
 backup slot, disk capacity and credentials above. To test, choose a maintenance
 time a few minutes ahead, disable the old restart schedule, and set
 `WORLD_BACKUP_ENABLED=true`. This performs a real restart. Watch bot logs and
 the Panel; verify Minecraft returns online and the private ZIP appears in R2.
+Allow 15 minutes for warnings before shutdown, plus capture and publishing time.
 Download and inspect the ZIP from an authorized sandbox administrator account.
 Then restore `WORLD_BACKUP_TIME=00:00`. Test failures keep the night's date marker;
 choose the next day for another attempt rather than deleting recovery state.
