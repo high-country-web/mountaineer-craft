@@ -50,7 +50,9 @@ placeholders. Values are runtime settings, not Docker build arguments.
   and `WEBSITE_URL`. Keys stay on the backend. Configure the webhook at
   `https://api.mountaineercraft.net/billing/webhook` and enable Stripe's Customer
   portal; see the backend README for events and setup. Live download purchases
-  remain blocked until Cloudflare ZIP delivery is implemented.
+  remain blocked until Cloudflare ZIP delivery is verified. See
+  [nightly world downloads](WORLD-DOWNLOADS.md) for bot scheduling, world folder
+  selection, private R2 uploads and activation.
 - The Plan user must allow `/v1/player`, `/v1/playersTable`,
   `/v1/playersOnline`, and the players-online datapoint.
 - The bot auto-selects the server when Plan has one server. If Plan has multiple
