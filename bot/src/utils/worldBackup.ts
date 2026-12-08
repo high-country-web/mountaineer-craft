@@ -347,6 +347,7 @@ export async function captureWorld(
   state: BackupState,
   panel: Panel,
   ignored: string,
+  onPhase: (phase: string) => void = () => {},
 ): Promise<void> {
   const offline = AbortSignal.timeout(config.offlineMinutes * 60000);
   state.restartNeeded = true;
@@ -379,6 +380,7 @@ export async function captureWorld(
       throw new Error("Server started during backup capture");
     if (!backup.is_successful) throw new Error("Pterodactyl backup failed");
   } finally {
+    onPhase("restarting");
     await recoverServer(config, state, panel);
   }
 }
@@ -408,6 +410,7 @@ export async function runBackup(
   config: BackupConfig,
   state: BackupState,
   panel = panelClient(config),
+  onPhase: (phase: string) => void = () => {},
 ): Promise<void> {
   const storage = storageClient(config);
   const zipPath = join(config.directory, "world.zip");
@@ -420,10 +423,13 @@ export async function runBackup(
     await checkBackupSlot(panel);
     if ((await powerState(panel)) !== "running")
       throw new Error("Server is not running; nightly restart skipped");
+    onPhase("announcing");
     await announceRestart(panel);
     if ((await powerState(panel)) !== "running")
       throw new Error("Server stopped during restart announcement; job skipped");
-    await captureWorld(config, state, panel, ignored);
+    onPhase("capturing");
+    await captureWorld(config, state, panel, ignored, onPhase);
+    onPhase("publishing");
     state.status = "publishing";
     await saveState(config, state);
     const publish = AbortSignal.timeout(6 * 60 * 60 * 1000);

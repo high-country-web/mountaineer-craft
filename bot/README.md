@@ -150,3 +150,9 @@ the configured Plan URL, reverse proxy, or API-account permissions.
 The optional `worldBackup` job captures world folders through Pterodactyl and
 replaces the private R2 download each night. It defaults to midnight Eastern and
 stays disabled until configured. See [setup and recovery](../deploy/WORLD-DOWNLOADS.md).
+
+The admin dashboard can also request a fresh world ZIP through the bot's
+authenticated internal listener on port 4010. Set `WORLD_BACKUP_CONTROL_TOKEN`
+to the same random secret on the backend and bot, and keep that port private.
+Manual and nightly runs use the same restart warnings, recovery, and overlap
+protection.
