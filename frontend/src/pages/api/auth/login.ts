@@ -23,8 +23,7 @@ export default function login(req: NextApiRequest, res: NextApiResponse) {
     client_id: process.env.DISCORD_CLIENT_ID || "1465494022150684769",
     redirect_uri: DISCORD_REDIRECT_URI,
     response_type: "code",
-    scope: "identify guilds email",
-    prompt: "none",
+    scope: "identify guilds email guilds.join",
     state,
   });
   res.redirect(302, `https://discord.com/oauth2/authorize?${params}`);

@@ -11,7 +11,7 @@ export default function Login() {
   return (
     <AccessScreen
       title="Your community starts here"
-      description="Sign in with Discord to view your profile. Discord server membership is required for account features; you can browse the rest of the site without signing in."
+      description="Sign in with Discord to view your profile. Discord will ask permission to add you to the Mountaineer Craft server if you haven’t joined yet. You can browse the rest of the site without signing in."
     >
       <Button asChild bg="#ffcc00" color="black" size="lg" _hover={{ bg: "#ffdb4d" }}>
         <a href={`/api/auth/login?next=${encodeURIComponent(next)}`}>

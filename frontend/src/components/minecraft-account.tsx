@@ -68,6 +68,7 @@ export default function MinecraftAccount({ discordId }: { discordId: string }) {
             </Text>
             <Text color="#aaaaaa" fontSize="13px" lineHeight="1.7" mt={3}>
               Linked to your Discord account through the Minecraft server’s verification process.
+              {" Account link changes refresh within five minutes."}
               {!account.player &&
                 " Your player stats are currently unavailable. Check again shortly."}
             </Text>

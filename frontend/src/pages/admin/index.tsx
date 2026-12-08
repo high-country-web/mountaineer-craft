@@ -1,4 +1,6 @@
 import Head from "next/head";
+import AdminWorldBackupCard from "@/components/admin-world-backup";
+import AdminUsersCard from "@/components/admin-users";
 import type { GetServerSideProps } from "next";
 import { useCallback, useEffect, useState } from "react";
 import { Box, Button, Flex, Grid, Heading, Text } from "@chakra-ui/react";
@@ -44,19 +46,22 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    if (!user?.is_admin) {
-      setData(null);
-      return;
-    }
-    void load();
+    const initial = window.setTimeout(() => {
+      if (!user?.is_admin) setData(null);
+      else void load();
+    }, 0);
+    return () => window.clearTimeout(initial);
   }, [user?.is_admin, load]);
   useEffect(() => {
     const timer = window.setInterval(() => {
       setNow(Date.now());
       if (data?.scan.state === "running" && document.visibilityState === "visible") void load();
     }, 5000);
-    setNow(Date.now());
-    return () => window.clearInterval(timer);
+    const initial = window.setTimeout(() => setNow(Date.now()), 0);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
   }, [data?.scan.state, load]);
 
   async function startScan() {
@@ -114,12 +119,17 @@ export default function AdminPage() {
           SERVER ADMIN
         </Text>
         <Heading as="h1" fontSize={{ base: "32px", md: "44px" }} fontWeight="500" mb={3}>
-          Storage overview
+          Server dashboard
         </Heading>
         {!user?.is_admin ? (
           <Text>Checking admin access…</Text>
         ) : (
           <>
+            <AdminWorldBackupCard />
+            <AdminUsersCard />
+            <Heading as="h2" fontSize="26px" mb={3}>
+              Storage overview
+            </Heading>
             <Text color="#bbbbbb" fontSize="16px" maxW="760px" lineHeight="1.8" mb={8}>
               See what is using the server’s storage. Scans run in the background and continue if
               you leave this page.

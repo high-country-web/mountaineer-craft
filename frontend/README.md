@@ -60,12 +60,23 @@ administrators can use sandbox checkout.
 
 ## Authentication and Discord membership
 
-The `/admin` section adds an administrator-only storage overview. Authorized
+The `/admin` section includes saved website users, manual world-download creation,
+and an administrator-only storage overview. Authorized
 users see an **Admin** navigation link. Set `ADMIN_DISCORD_IDS` on the Go backend
 (the designated ID is `338192747754160138`), then deploy both services. The page
 shows disk usage, background scan progress, and file-size categories; partial
 scans are explicitly labeled. See the backend README for Panel permissions,
 scan limits, and configuration. The website needs no Panel or management secret.
+User records survive logout and redeploys in the existing Redis database; the
+list begins recording sign-ins after deployment. Minecraft links reuse a saved
+DiscordSRV snapshot, rechecked within five minutes (30 seconds for missing links).
+The world-download button shows progress and confirms the 15-minute restart
+countdown before starting. See `deploy/WORLD-DOWNLOADS.md` for its shared backend/bot secret.
+
+Discord OAuth requests `guilds.join` consent. With `DISCORD_OAUTH_BOT_TOKEN` set
+on the backend, non-members can be added during login; otherwise the manual
+invite flow remains available. The token must belong to the website OAuth
+application's bot, which needs Create Instant Invite permission in the server.
 
 The homepage, wiki, FAQ, and server-resource links are public and work without
 login or Discord membership. Only `/me` and its subpages require a signed-in
