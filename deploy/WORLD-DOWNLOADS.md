@@ -110,6 +110,28 @@ automatically deleted; use a dedicated prefix if only the latest ZIP should appe
 
 ## Validate and enable
 
+### Create a fresh copy from the admin dashboard
+
+Deploy the updated backend, bot, and website with `compose.production.yaml`.
+Set `WORLD_BACKUP_CONTROL_TOKEN` to the same random secret (at least 32 characters)
+on the backend and bot; Compose passes it to both. The backend uses
+`WORLD_BACKUP_CONTROL_URL=http://bot:4010`. Port 4010 stays inside the deployment
+network; do not publish it to the internet. Outside Compose, configure that URL
+to reach the bot and restrict the listener to a trusted network.
+
+With `WORLD_BACKUP_ENABLED=true` and the usual backup settings configured,
+authorized Discord administrators can use **Create fresh world download** on
+`/admin`, then confirm **Start countdown and backup**. The existing 15-minute
+restart warnings, graceful stop, capture, restart, and publication run in the bot.
+The dashboard shows each phase and the last successful publication time; the
+process continues after closing the page. The same in-process lock protects
+manual runs, nightly runs, and recovery. Only one bot instance is supported.
+Manual runs do not reset the nightly schedule or its date marker.
+
+The action replaces `mountaineer-latest.zip`; it does not add a historical copy.
+If a request times out, refresh status before retrying. A bot restart recovers
+the server but does not automatically repeat an interrupted manual backup.
+
 Run `npm run build` in `bot`, and `go test ./...` in `backend`.
 Deploy the matching frontend, backend and bot versions. Confirm the folder names,
 backup slot, disk capacity and credentials above. To test, choose a maintenance
