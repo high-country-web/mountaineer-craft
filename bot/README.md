@@ -145,14 +145,14 @@ Plan sessions recover automatically; a normal session expiry no longer needs a
 bot restart. Persistent HTML responses after re-login usually require checking
 the configured Plan URL, reverse proxy, or API-account permissions.
 
-## Nightly world ZIPs
+## Manual world ZIPs
 
 The optional `worldBackup` job captures world folders through Pterodactyl and
-replaces the private R2 download each night. It defaults to midnight Eastern and
-stays disabled until configured. See [setup and recovery](../deploy/WORLD-DOWNLOADS.md).
+replaces the private R2 download when an admin starts it. It stays disabled until
+configured. See [setup and recovery](../deploy/WORLD-DOWNLOADS.md).
 
 The admin dashboard can also request a fresh world ZIP through the bot's
 authenticated internal listener on port 4010. Set `WORLD_BACKUP_CONTROL_TOKEN`
 to the same random secret on the backend and bot, and keep that port private.
-Manual and nightly runs use the same restart warnings, recovery, and overlap
-protection.
+The timer performs recovery and cleanup only. Manual runs use restart warnings,
+recovery, and overlap protection; no new backups start automatically.

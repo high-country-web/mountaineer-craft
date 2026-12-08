@@ -12,8 +12,6 @@ export type BackupConfig = {
   endpoint: string;
   token: string;
   folders: string[];
-  time: string;
-  timezone: string;
   offlineMinutes: number;
   maxBytes: number;
   directory: string;
@@ -42,9 +40,6 @@ export function backupConfig(env = process.env): BackupConfig | null {
   const panel = new URL(env.PTERODACTYL_PANEL_URL || "");
   const server = env.PTERODACTYL_MINECRAFT_SERVER_ID || "";
   const folders = (env.WORLD_BACKUP_FOLDERS || "").split(",").map((s) => s.trim());
-  const time = env.WORLD_BACKUP_TIME || "00:00";
-  const timezone = env.WORLD_BACKUP_TIMEZONE || "America/New_York";
-  new Intl.DateTimeFormat("en-US", { timeZone: timezone });
   const offlineMinutes = Number(env.WORLD_BACKUP_OFFLINE_MINUTES || 30);
   const maxBytes = Number(env.WORLD_BACKUP_MAX_BYTES || 107374182400);
   const account = env.R2_ACCOUNT_ID || "";
@@ -60,7 +55,6 @@ export function backupConfig(env = process.env): BackupConfig | null {
     !env.PTERODACTYL_CLIENT_API_KEY?.trim() ||
     !folders.every((folder) => folderName.test(folder)) ||
     new Set(folders).size !== folders.length ||
-    !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
     !Number.isInteger(offlineMinutes) ||
     offlineMinutes < 1 ||
     offlineMinutes > 120 ||
@@ -74,13 +68,11 @@ export function backupConfig(env = process.env): BackupConfig | null {
     key.split("/").some((part) => !part || part === "." || part === "..") ||
     /[\\\r\n]/.test(key)
   )
-    throw new Error("Invalid nightly world backup settings; check the deployment guide");
+    throw new Error("Invalid world backup settings; check the deployment guide");
   return {
     endpoint: `${panel.toString().replace(/\/$/, "")}/api/client/servers/${server}`,
     token: env.PTERODACTYL_CLIENT_API_KEY.trim(),
     folders,
-    time,
-    timezone,
     offlineMinutes,
     maxBytes,
     directory: resolve(env.BOT_STATE_DIR || "state", "world-backup"),
@@ -90,27 +82,6 @@ export function backupConfig(env = process.env): BackupConfig | null {
     accessKey: env.R2_ACCESS_KEY_ID,
     secret: env.R2_SECRET_ACCESS_KEY,
   };
-}
-
-// A short window avoids an unexpected daytime restart after extended bot downtime.
-// Persisting the local date also avoids a second run after a bot restart or DST fold.
-export function scheduledDate(now: Date, time: string, timezone: string): string | null {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
-      .formatToParts(now)
-      .map((part) => [part.type, part.value]),
-  );
-  const [hour, minute] = time.split(":").map(Number);
-  const offset = Number(parts.hour) * 60 + Number(parts.minute) - (hour * 60 + minute);
-  return offset >= 0 && offset < 5 ? `${parts.year}-${parts.month}-${parts.day}` : null;
 }
 
 export interface Panel {
@@ -201,7 +172,7 @@ async function waitPower(panel: Panel, target: string, signal: AbortSignal): Pro
   while ((await powerState(panel, signal)) !== target) await sleep(20000, undefined, { signal });
 }
 
-// Called on startup and on every tick before considering a new nightly job.
+// Called on startup and every recovery tick, and before an admin-triggered backup.
 export async function recoverServer(
   config: BackupConfig,
   state: BackupState,
@@ -422,7 +393,7 @@ export async function runBackup(
     const ignored = await worldIgnores(config, panel);
     await checkBackupSlot(panel);
     if ((await powerState(panel)) !== "running")
-      throw new Error("Server is not running; nightly restart skipped");
+      throw new Error("Server is not running; backup skipped");
     onPhase("announcing");
     await announceRestart(panel);
     if ((await powerState(panel)) !== "running")

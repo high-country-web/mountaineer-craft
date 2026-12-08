@@ -8,7 +8,6 @@ import {
   recoverServer,
   runBackup,
   saveState,
-  scheduledDate,
 } from "../utils/worldBackup.js";
 import { ensureBackupControl, type BackupProgress } from "../utils/worldBackupControl.js";
 
@@ -52,19 +51,17 @@ async function run(manual = false) {
     const panel = panelClient(config);
     await recoverServer(config, state, panel);
     if (!(await cleanupBackup(config, state, panel))) return;
-    const date = scheduledDate(new Date(), config.time, config.timezone);
-    if (!manual && (!date || state.date === date)) {
+    // Timer ticks only recover/clean up. A new capture requires the admin button.
+    if (!manual) {
       progress.phase = previousPhase === "recovering" ? "idle" : previousPhase;
       return;
     }
-    // Manual runs leave the nightly date marker intact.
-    if (!manual) state.date = date!;
     state.status = "started";
     await saveState(config, state);
     attempted = true;
     progress.started_at = new Date().toISOString();
     progress.phase = "checking";
-    logger.info(`${manual ? "Manual" : "Nightly"} world backup started.`);
+    logger.info("Manual world backup started.");
     await runBackup(config, state, panel, (phase) => {
       progress.phase = phase;
     });
