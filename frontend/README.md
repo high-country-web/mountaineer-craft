@@ -104,8 +104,10 @@ session expires, at most 24 hours.
 
 OAuth state is verified server-side. The website stores only its session token
 in an HttpOnly, SameSite cookie (Secure in production). Discord tokens and user
-details remain in Redis. `/me` requires an unexpired session and a fresh Discord
-membership check. Non-members receive HTTP 403 without profile data. Missing or
+details remain in Redis. `/me` requires an unexpired session and a Discord
+membership check verified within the last 30 seconds. Concurrent requests share
+the check; successful results are cached briefly in Redis. Leaving Discord can
+take up to 30 seconds to affect access. Non-members receive HTTP 403 without profile data. Missing or
 expired sessions receive 401; unavailable membership checks receive 503.
 Every future private API group must use both `RequireSession()` and
 `RequireDiscordMember()` middleware.
