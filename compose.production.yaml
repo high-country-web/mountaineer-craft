@@ -13,7 +13,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       ADMIN_DISCORD_IDS: ${ADMIN_DISCORD_IDS:-}
-      WORLD_BACKUP_CONTROL_URL: http://bot:4010
+      WORKER_CONTROL_URL: http://worker:4010
       WORLD_BACKUP_CONTROL_TOKEN: ${WORLD_BACKUP_CONTROL_TOKEN:-}
       WORLD_BACKUP_REQUEST_CHANNEL_ID: ${WORLD_BACKUP_REQUEST_CHANNEL_ID:-1579739640573984858}
       WORLD_BACKUP_REQUEST_BOT_TOKEN: ${DISCORD_TOKEN:?Set DISCORD_TOKEN}
@@ -65,8 +65,25 @@ services:
       PLUGIN_UPDATES_FILE: /app/src/data/plugins.json
       PLUGIN_UPDATES_STATE_FILE: /app/state/plugin-update-state.json
       BOT_STATE_DIR: /app/state
+    volumes:
+      - bot-state:/app/state
+
+  worker:
+    image: ${BACKEND_IMAGE:-ghcr.io/high-country-web/mountaineer-craft-backend:latest}
+    pull_policy: always
+    command: ["./worker"]
+    restart: unless-stopped
+    stop_grace_period: 6m
+    expose:
+      - "4010"
+    environment:
+      PORT: "4010"
+      WORKER_STATE_DIR: /app/state
+      PTERODACTYL_PANEL_URL: ${PTERODACTYL_PANEL_URL:-}
+      PTERODACTYL_MINECRAFT_SERVER_ID: ${PTERODACTYL_MINECRAFT_SERVER_ID:-}
+      PTERODACTYL_CLIENT_API_KEY: ${PTERODACTYL_CLIENT_API_KEY:-}
       WORLD_BACKUP_ENABLED: ${WORLD_BACKUP_ENABLED:-false}
-      WORLD_BACKUP_CONTROL_TOKEN: ${WORLD_BACKUP_CONTROL_TOKEN:-}
+      WORLD_BACKUP_CONTROL_TOKEN: ${WORLD_BACKUP_CONTROL_TOKEN:?Set a shared random 32+ character WORLD_BACKUP_CONTROL_TOKEN}
       WORLD_BACKUP_FOLDERS: ${WORLD_BACKUP_FOLDERS:-}
       WORLD_BACKUP_OFFLINE_MINUTES: ${WORLD_BACKUP_OFFLINE_MINUTES:-30}
       WORLD_BACKUP_MAX_BYTES: ${WORLD_BACKUP_MAX_BYTES:-107374182400}
