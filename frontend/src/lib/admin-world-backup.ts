@@ -7,7 +7,9 @@ export const backupPhases = {
   restarting: "Starting Minecraft",
   publishing: "Server online · preparing and publishing the ZIP",
   complete: "Fresh world download published",
-  failed: "Backup or recovery failed. Check bot logs before trying again.",
+  interrupted:
+    "The worker restarted with an unfinished backup. Confirm Minecraft is online before trying again.",
+  failed: "Backup or recovery failed. Review the error below or check the worker service logs.",
 };
 
 export type AdminWorldBackup = {
@@ -16,6 +18,7 @@ export type AdminWorldBackup = {
   phase: keyof typeof backupPhases;
   started_at: string | null;
   last_success: string | null;
+  last_error?: string;
 };
 
 export function isAdminWorldBackup(value: unknown): value is AdminWorldBackup {
@@ -26,6 +29,8 @@ export function isAdminWorldBackup(value: unknown): value is AdminWorldBackup {
     typeof data.running === "boolean" &&
     typeof data.phase === "string" &&
     Object.hasOwn(backupPhases, data.phase) &&
+    (data.last_error === undefined ||
+      (typeof data.last_error === "string" && data.last_error.length <= 1500)) &&
     ["started_at", "last_success"].every(
       (key) =>
         data[key] === null ||

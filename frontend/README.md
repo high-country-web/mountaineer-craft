@@ -131,6 +131,12 @@ page mounted so its widgets retain state and do not repeat their initial loads.
 Focus checks within 30 seconds of a successful check are skipped, and
 focus/timer events do not overlap an active client check. New protected routes
 still wait for their own check, and backend API authorization remains enforced.
+On `/me`, that same session check requests `include=minecraft` and returns the
+verified Minecraft link and player data with the Discord identity. Both cards
+render together; mounting the Minecraft card makes no additional request.
+Its **Check again** button still explicitly refreshes `/api/account/minecraft`.
+A Minecraft lookup failure returns an unavailable card without invalidating the
+Discord session. Other pages keep the lightweight session response.
 The backend retries
 a Discord 429 once when its retry delay is at most three seconds, within a total
 ten-second request deadline. Longer limits and provider outages still fail closed

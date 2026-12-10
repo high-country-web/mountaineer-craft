@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Head from "next/head";
 import NextLink from "next/link";
 import MinecraftAccount from "@/components/minecraft-account";
+import type { MinecraftAccountData } from "@/lib/minecraft-account";
 import {
   Avatar,
   Badge,
@@ -31,6 +32,7 @@ export type ProfileUser = {
   email: string | null;
   avatar?: string | null;
   is_admin?: boolean;
+  minecraft?: MinecraftAccountData;
 };
 
 const gold = "#ffcc00";
@@ -166,7 +168,11 @@ export default function Profile({ user }: { user: ProfileUser }) {
         </Card.Root>
 
         <Box minW={0}>
-          <MinecraftAccount key={user.id} discordId={user.id} />
+          <MinecraftAccount
+            key={user.id}
+            discordId={user.id}
+            initialAccount={user.minecraft ?? { status: "unavailable" }}
+          />
           <Card.Root bg="#151515" color="inherit" borderColor={border} rounded="xl">
             <Card.Body p={{ base: 6, md: 8 }} gap={0}>
               <Flex align="center" gap={3} mb={2}>

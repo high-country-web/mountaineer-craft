@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { cookie, fetchMemberSession, readCookie, SESSION_COOKIE } from "@/lib/auth-server";
+import { isMinecraftAccount } from "@/lib/minecraft-account";
 
 export default async function session(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("Cache-Control", "private, no-store");
@@ -10,7 +11,8 @@ export default async function session(req: NextApiRequest, res: NextApiResponse)
   const token = readCookie(req.headers.cookie, SESSION_COOKIE);
   if (!token) return res.status(401).json({ error: "unauthenticated" });
   try {
-    const response = await fetchMemberSession(token);
+    const includeMinecraft = req.query.include === "minecraft";
+    const response = await fetchMemberSession(token, includeMinecraft);
     if (response.status === 401) {
       res.setHeader("Set-Cookie", cookie(SESSION_COOKIE, "", 0));
       return res.status(401).json({ error: "session_expired" });
@@ -28,6 +30,13 @@ export default async function session(req: NextApiRequest, res: NextApiResponse)
       avatar: user.avatar,
       in_guild: true,
       is_admin: user.is_admin === true,
+      ...(includeMinecraft
+        ? {
+            minecraft: isMinecraftAccount(user.minecraft)
+              ? user.minecraft
+              : { status: "unavailable" },
+          }
+        : {}),
     });
   } catch {
     return res.status(503).json({ error: "membership_check_unavailable" });

@@ -24,10 +24,10 @@ export function cookie(name: string, value: string, maxAge: number) {
   return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 }
 
-export function fetchMemberSession(token: string) {
-  return fetch(`${API_BASE_URL}/me`, {
+export function fetchMemberSession(token: string, includeMinecraft = false) {
+  return fetch(`${API_BASE_URL}/me${includeMinecraft ? "?include=minecraft" : ""}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(includeMinecraft ? 25000 : 15000),
   });
 }

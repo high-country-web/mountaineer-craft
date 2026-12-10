@@ -3,16 +3,22 @@ import NextLink from "next/link";
 import { Box, Button, Flex, Heading, Spinner, Text } from "@chakra-ui/react";
 import { LuArrowRight, LuPickaxe } from "react-icons/lu";
 import { PlayerSkin } from "@/components/players";
-import { playtime, type Player } from "@/lib/players";
+import { playtime } from "@/lib/players";
+import { isMinecraftAccount, type MinecraftAccountData } from "@/lib/minecraft-account";
 
-type Account =
-  | { status: "linked"; uuid: string; player: Player | null }
-  | { status: "not_linked" | "not_configured" | "unavailable" };
-
-export default function MinecraftAccount({ discordId }: { discordId: string }) {
-  const [account, setAccount] = useState<Account | null>(null);
+export default function MinecraftAccount({
+  discordId,
+  initialAccount,
+}: {
+  discordId: string;
+  initialAccount: MinecraftAccountData;
+}) {
+  const [account, setAccount] = useState<MinecraftAccountData | null>(initialAccount);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
+    // The initial account arrives with the verified session. Only an explicit
+    // refresh needs a separate request.
+    if (refresh === 0) return;
     const controller = new AbortController();
     async function load() {
       try {
@@ -21,7 +27,8 @@ export default function MinecraftAccount({ discordId }: { discordId: string }) {
           signal: controller.signal,
         });
         if (!response.ok) throw new Error("Account lookup unavailable");
-        const data: Account = await response.json();
+        const data: unknown = await response.json();
+        if (!isMinecraftAccount(data)) throw new Error("Invalid account response");
         if (!controller.signal.aborted) setAccount(data);
       } catch {
         if (!controller.signal.aborted) setAccount({ status: "unavailable" });

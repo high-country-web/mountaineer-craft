@@ -314,23 +314,25 @@ export default function Home() {
                 <Flex
                   align="center"
                   justify="space-between"
-                  flexWrap={{ base: "wrap", md: "nowrap" }}
-                  gap="12px"
+                  flexWrap="nowrap"
+                  gap="8px"
                   border="1px solid #ffffff0c"
                   bg="#090909"
                   rounded="5px"
-                  py="13px"
-                  px="14px"
+                  py={{ base: "6px", md: "13px" }}
+                  px={{ base: "10px", md: "14px" }}
                 >
                   <Code
                     bg="transparent"
                     p={0}
-                    fontSize={{ base: "14px", md: "16px" }}
+                    fontSize={{ base: "12px", sm: "14px", md: "16px" }}
                     lineHeight="1.6"
                     color={gold}
                     overflowWrap="anywhere"
                     userSelect="all"
-                    flexBasis={{ base: "100%", md: "auto" }}
+                    whiteSpace="normal"
+                    minW={0}
+                    flex="1"
                   >
                     {server.address}
                   </Code>
@@ -342,15 +344,17 @@ export default function Home() {
                     color="#d3d3d3"
                     fontSize="14px"
                     minH={{ base: "44px", md: "36px" }}
+                    minW="44px"
                     h="auto"
                     p="6px"
                     flexShrink={0}
-                    ml={{ base: "auto", md: "0" }}
                     gap="7px"
                     _hover={{ color: gold }}
                   >
                     {copied === server.address ? <LuCheck /> : <LuCopy />}
-                    {copied === server.address ? "Copied!" : "Copy"}
+                    <Box as="span" display={{ base: "none", sm: "inline" }}>
+                      {copied === server.address ? "Copied!" : "Copy"}
+                    </Box>
                   </Button>
                 </Flex>
                 <Flex

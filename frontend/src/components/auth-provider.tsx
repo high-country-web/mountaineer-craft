@@ -43,7 +43,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       const next = encodeURIComponent(safeReturnTo(router.asPath));
       try {
-        const response = await fetch("/api/auth/session", { cache: "no-store", signal });
+        const response = await fetch(
+          `/api/auth/session${router.pathname === "/me" ? "?include=minecraft" : ""}`,
+          { cache: "no-store", signal },
+        );
         if (!active || signal.aborted) return;
         if (response.status === 401 || response.status === 403) {
           setSession({ user: null, checkedPath: null, loading: false });

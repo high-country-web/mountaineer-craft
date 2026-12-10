@@ -15,7 +15,7 @@ export default function AdminWorldBackupCard() {
       });
       if (!response.ok)
         throw new Error(
-          "World backup status is unavailable. Check the bot connection and your admin access.",
+          "World backup status is unavailable. Check the worker connection and your admin access.",
         );
       const status: unknown = await response.json();
       if (!isAdminWorldBackup(status)) throw new Error("World backup status is unavailable.");
@@ -92,6 +92,11 @@ export default function AdminWorldBackupCard() {
               : "World backups are disabled or not configured."
             : "Loading backup status…"}
         </Text>
+        {data?.last_error && (
+          <Text color="#ffba93" mt={2}>
+            {data.last_error}
+          </Text>
+        )}
         {data?.started_at && (
           <Text color="#bbbbbb" mt={2}>
             Last attempt started {new Date(data.started_at).toLocaleString()}
