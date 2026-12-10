@@ -147,12 +147,7 @@ the configured Plan URL, reverse proxy, or API-account permissions.
 
 ## Manual world ZIPs
 
-The optional `worldBackup` job captures world folders through Pterodactyl and
-replaces the private R2 download when an admin starts it. It stays disabled until
-configured. See [setup and recovery](../deploy/WORLD-DOWNLOADS.md).
-
-The admin dashboard can also request a fresh world ZIP through the bot's
-authenticated internal listener on port 4010. Set `WORLD_BACKUP_CONTROL_TOKEN`
-to the same random secret on the backend and bot, and keep that port private.
-The timer performs recovery and cleanup only. Manual runs use restart warnings,
-recovery, and overlap protection; no new backups start automatically.
+Backups and storage scans now run in the separate Go worker. This bot has no
+backup job, control listener or R2 writer credentials. Member backup-request
+notifications still use the helper bot's identity through the backend.
+See [setup, migration and recovery](../deploy/WORLD-DOWNLOADS.md).
