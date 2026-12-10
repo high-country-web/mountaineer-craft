@@ -238,6 +238,15 @@ PLAN_SERVER_ID=
 
 Keep the password on the Go server. Do not use a `NEXT_PUBLIC_` variable. The Plan account needs access to `/v1/datapoint?type=PLAYERS_ONLINE`. `PLAN_SERVER_ID` optionally selects one server; leave empty for Plan's default scope (which may be the whole network).
 
+If Plan rejects that default scope with HTTP 400 and `PLAN_SERVER_ID` is blank,
+the backend reads `/v1/networkMetadata` and retries with the server UUID only
+when exactly one valid server is returned. Give the Plan account access to that
+endpoint for this fallback. Multiple servers require an explicit `PLAN_SERVER_ID`;
+the backend never chooses an arbitrary server. A working default/network count
+is unchanged. If an explicit server still returns 400, check the installed Plan
+instance's `/docs` for the supported metric and filters. Discovery and request
+errors remain subject to the existing 30-second failure backoff.
+
 Plan uses form login at `POST /auth/login` with `user` and `password`, followed by the returned `auth` cookie. The backend keeps that cookie in memory, renews it once on authentication failure, caches counts for 15 seconds, and backs off for 30 seconds after a failure. The browser refreshes every 30 seconds. Missing credentials or invalid/unavailable upstream data return a generic HTTP 503 without publishing Plan's response.
 
 Plan's `/v1/datapoint` returns an object such as `{"type":"PLAYERS_ONLINE","value":7,"formatType":"NONE","timestamp":1792195200000}`. The backend validates the metric type and reads the nonnegative integer from `value`; it does not expect a bare JSON number or forward Plan's metadata.
