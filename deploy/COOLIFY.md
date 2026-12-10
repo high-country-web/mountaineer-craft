@@ -3,6 +3,8 @@
 GitHub Actions builds the bot and Go backend, pushes both to GHCR, and then
 requests one Coolify deployment, following the Yosef production workflow pattern.
 Coolify runs the prebuilt images and Redis from `compose.production.yaml`.
+The backend image contains both `./backend` and `./worker`. Compose runs them as
+separate services; no additional image or publishing workflow is required.
 The frontend keeps its existing deployment.
 
 ## 1. Publish the images
@@ -51,7 +53,7 @@ placeholders. Values are runtime settings, not Docker build arguments.
   `https://api.mountaineercraft.net/billing/webhook` and enable Stripe's Customer
   portal; see the backend README for events and setup. Live download purchases
   remain blocked until Cloudflare ZIP delivery is verified. See
-  [nightly world downloads](WORLD-DOWNLOADS.md) for bot scheduling, world folder
+  [manual world downloads](WORLD-DOWNLOADS.md) for worker setup, world folder
   selection, private R2 uploads and activation.
 - The Plan user must allow `/v1/player`, `/v1/playersTable`,
   `/v1/playersOnline`, and the players-online datapoint.
@@ -93,6 +95,17 @@ sessions and the bot's rules-message state/plugin alert history. These are new
 volumes: existing Redis sessions are not migrated, so users will need to sign in
 again after switching the API. Back up volumes normally; deleting the resource's
 volumes would remove this state.
+
+The internal **worker** service owns manual backups and storage calculations.
+Set a random 32+ character `WORLD_BACKUP_CONTROL_TOKEN` even when backups are
+disabled; it authenticates both features. The backend connects through
+`WORKER_CONTROL_URL=http://worker:4010`. Give the worker no public domain or host
+port. Its health check uses `/health` on port 4010. It mounts the existing
+`bot-state` volume as UID 1000 to preserve legacy backup recovery state and
+cached storage reports. Before migrating, finish or stop the old bot backup
+process as described in [world download migration](WORLD-DOWNLOADS.md#moving-from-the-bot-to-the-go-worker).
+The worker gets six minutes to stop gracefully so it can restart Minecraft if
+shutdown interrupts a capture. Check **worker** service logs for task failures.
 
 The plugin tracking list is baked into the bot image at `/app/src/data/plugins.json`.
 Edit `bot/src/data/plugins.json` in Git and deploy a new image to update it. Runtime

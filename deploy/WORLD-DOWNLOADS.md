@@ -1,14 +1,15 @@
 # Manual world downloads
 
-The Discord bot creates a world-only ZIP when an administrator starts a backup
+The Go worker creates a world-only ZIP when an administrator starts a backup
 from `/admin`, using the Pterodactyl Client API. It then replaces `mountaineer-latest.zip` in a private R2 bucket. No SSH
 access is needed. This job is disabled by default.
 
 ## Configure Coolify
 
-Use **one bot instance**, with its existing persistent `bot-state` volume. The
-job prevents overlap inside that instance; it does not support multiple replicas
-or another deployment running the same job. There are no automatic backup
+Use **one worker instance**, with its existing persistent `bot-state` volume. The
+job prevents overlap inside that instance and holds an OS file lock on the shared
+state directory to reject a second worker. Use one replica; workers on different
+volumes cannot coordinate. There are no automatic backup
 starts. Its one-minute timer performs recovery and cleanup only. Existing Panel
 schedules are separate; review them yourself if you no longer want automatic restarts.
 
@@ -26,8 +27,8 @@ R2_WORLD_BUCKET=your-private-bucket
 R2_WORLD_PREFIX=worlds/
 R2_ACCESS_KEY_ID=backend-read-access-key
 R2_SECRET_ACCESS_KEY=backend-read-secret
-WORLD_BACKUP_R2_ACCESS_KEY_ID=bot-read-write-access-key
-WORLD_BACKUP_R2_SECRET_ACCESS_KEY=bot-read-write-secret
+WORLD_BACKUP_R2_ACCESS_KEY_ID=worker-read-write-access-key
+WORLD_BACKUP_R2_SECRET_ACCESS_KEY=worker-read-write-secret
 ```
 
 The folder list above is an **example**. Check the server's Files tab and set
@@ -52,16 +53,16 @@ are ignored and can be removed. Startup never starts a new capture.
 
 The existing `PTERODACTYL_PANEL_URL`, `PTERODACTYL_MINECRAFT_SERVER_ID` (short
 8-character ID), and `PTERODACTYL_CLIENT_API_KEY` settings are shared with the
-bot. The Client API account needs access to server resources, root directory
+worker. The Client API account needs access to server resources, root directory
 listings (`file.read`), console commands (`control.console`), starting/stopping
 (`control.start`, `control.stop`), and backups (`backup.create`, `backup.read`,
 `backup.download`, `backup.delete`). Reserve at least one free backup slot.
-The job never deletes unrelated backups to free a slot. The bot must be able
+The job never deletes unrelated backups to free a slot. The worker must be able
 to reach the Panel, the Wings/S3 backup download URL, and R2 over HTTPS.
 
 Keep R2 private; do not enable public bucket access. Give the backend read/list
-access and the bot bucket-scoped read/write access. Compose maps the separate
-`WORLD_BACKUP_R2_*` credentials to the bot's `R2_*` variables. If running the bot
+access and the worker bucket-scoped read/write access. Compose maps the separate
+`WORLD_BACKUP_R2_*` credentials to the worker's `R2_*` variables. If running the worker
 outside Compose, set `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` directly.
 Set an R2 lifecycle rule to abort incomplete multipart uploads after a day to
 clean up uploads interrupted by container termination.
@@ -69,9 +70,8 @@ clean up uploads interrupted by container termination.
 The default byte limit is 100 GiB each for the downloaded compressed backup,
 expanded tar stream (including tar headers), and generated ZIP. Increase it if
 needed (maximum 500 GiB). The ZIP streams to a temporary file inside
-`BOT_STATE_DIR/world-backup`, not into memory; ensure the bot-state volume has
-enough free disk space for that file plus headroom. R2 uploads use two 64 MiB
-parts concurrently. Pterodactyl also needs room for its temporary backup.
+`WORKER_STATE_DIR/world-backup`, not into memory; ensure the bot-state volume has
+enough free disk space for that file plus headroom. R2 uploads use sequential 64 MiB parts with bounded memory. Pterodactyl also needs room for its temporary backup.
 
 ## Manual backup sequence and recovery
 
@@ -92,8 +92,8 @@ to bring Minecraft online and retains the prior published ZIP unless uploading
 already completed. It never sends a kill action. If the Panel is unavailable,
 recovery retries every minute; bring the server online manually if necessary.
 
-State is saved in `BOT_STATE_DIR/world-backup/state.json` before sending a stop.
-On bot startup, a recorded restart obligation is recovered before scheduling
+State is saved in `WORKER_STATE_DIR/world-backup/state.json` before sending a stop.
+On worker startup, a recorded restart obligation is recovered before scheduling
 another job. Do not delete this state or change the server identity during
 recovery. If disabling the job after an interrupted run, first confirm Minecraft
 is online; disabled jobs do not make recovery API calls. Running backups are
@@ -109,34 +109,62 @@ automatically deleted; use a dedicated prefix if only the latest ZIP should appe
 
 ### Create a fresh copy from the admin dashboard
 
-Deploy the updated backend, bot, and website with `compose.production.yaml`.
+Deploy the updated backend, worker, and website with `compose.production.yaml`.
 Set `WORLD_BACKUP_CONTROL_TOKEN` to the same random secret (at least 32 characters)
-on the backend and bot; Compose passes it to both. The backend uses
-`WORLD_BACKUP_CONTROL_URL=http://bot:4010`. Port 4010 stays inside the deployment
+on the backend and worker; Compose passes it to both. The backend uses
+`WORKER_CONTROL_URL=http://worker:4010`. Port 4010 stays inside the deployment
 network; do not publish it to the internet. Outside Compose, configure that URL
-to reach the bot and restrict the listener to a trusted network.
+to reach the worker and restrict the listener to a trusted network.
 
 With `WORLD_BACKUP_ENABLED=true` and the usual backup settings configured,
 authorized Discord administrators can use **Create fresh world download** on
 `/admin`, then confirm **Start countdown and backup**. The existing 15-minute
-restart warnings, graceful stop, capture, restart, and publication run in the bot.
+restart warnings, graceful stop, capture, restart, and publication run in the worker.
 The dashboard shows each phase and the last successful publication time; the
 process continues after closing the page. The same in-process lock protects
-manual runs and recovery. Only one bot instance is supported.
+manual runs and recovery. Only one worker instance is supported.
 Leaving this page does not cancel a backup that has already started.
 
 The action replaces `mountaineer-latest.zip`; it does not add a historical copy.
-If a request times out, refresh status before retrying. A bot restart recovers
+If a request times out, refresh status before retrying. A worker restart recovers
 the server but does not automatically repeat an interrupted manual backup.
 
-Run `npm run build` in `bot`, and `go test ./...` in `backend`.
-Deploy the matching frontend, backend and bot versions. Confirm the folder names,
+An unfinished saved attempt is shown as **interrupted** after a worker restart,
+and the worker logs a startup warning. This is a restored status, not evidence of
+a new failure; the original attempt's logs may predate the current container.
+New failures log the phase and error message (including nested causes), with
+credentials and URLs redacted, to the worker service console and the admin dashboard.
+Phase transitions also appear in the service console.
+In Coolify, open the **worker** service logs; with Compose, use
+`docker compose -f compose.production.yaml logs --since 24h worker`.
+
+Run `go test ./...` in `backend` and `npm run build` in `bot`.
+Deploy the matching frontend, backend and worker versions. Confirm the folder names,
 backup slot, disk capacity and credentials above. To test, choose a maintenance
 window, set `WORLD_BACKUP_ENABLED=true`, and use the admin button. This performs
-a real restart. Watch bot logs and the Panel; verify Minecraft returns online
+a real restart. Watch worker logs and the Panel; verify Minecraft returns online
 and the private ZIP appears in R2. Allow 15 minutes for warnings before shutdown,
 plus capture and publishing time. Download and inspect the ZIP from an authorized
 sandbox administrator account. Do not delete recovery state after failures.
+
+### Moving from the bot to the Go worker
+
+Wait for any active bot backup to finish and confirm Minecraft is online. Stop
+the old bot before starting the worker: the legacy bot does not honor the Go
+worker's file lock. Deploy the updated bot (which no longer contains a backup job),
+backend, worker and frontend together. Compose runs `./worker` from the backend
+image, using the same `BACKEND_IMAGE` tag. The worker runs as UID 1000, matching
+the old bot's state ownership.
+
+Keep the existing `bot-state` volume mounted at `/app/state`. Its name is retained
+deliberately: `world-backup/state.json` is compatible with the bot's recovery
+format, including pending restart intent and the temporary Panel backup ID/name.
+Never replace the volume with an empty one during migration. Outside Compose,
+point `WORKER_STATE_DIR` to the old `BOT_STATE_DIR`. The worker marks unfinished
+attempts interrupted and recovers/cleans up; it never repeats the countdown on startup.
+
+The shared control token is now required even when backups are disabled because
+it also protects storage scans. See [worker setup](../backend/cmd/worker/README.md).
 
 ## Member requests and Discord notifications
 
@@ -160,7 +188,7 @@ Concurrent requests reserve both limits atomically. Failed or ambiguous delivery
 keeps a one-minute reservation to discourage immediate duplicate sends.
 `GET/POST /me/world-backup-request` require a session and Discord membership;
 the website POST proxy also requires a matching Origin. These routes are separate
-from billing and never invoke the bot's backup-start endpoint.
+from billing and never invoke the worker's backup-start endpoint.
 
 The existing live Stripe download checkout block remains in place until delivery
 has been verified in production. Purchased/test access is checked again on each
