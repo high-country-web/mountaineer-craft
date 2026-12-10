@@ -36,6 +36,15 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        if: matrix.service == 'backend'
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Test backend and worker
+        if: matrix.service == 'backend'
+        working-directory: backend
+        run: go test ./...
       - name: Set image name
         id: image
         env:
