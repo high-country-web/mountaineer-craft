@@ -34,7 +34,7 @@ func requireAdmin() gin.HandlerFunc {
 
 func adminRoutes(parent *gin.Engine) {
 	admin := parent.Group("/admin", RequireSession(), RequireDiscordMember(), requireAdmin())
-	storage := newStorageScanner()
+	storage := newStorageControl()
 	stats := newPanelStatsClient()
 	backups := newBackupControl()
 	admin.GET("/world-backup", backups.handle)
@@ -42,23 +42,29 @@ func adminRoutes(parent *gin.Engine) {
 	admin.GET("/users", websiteUsers)
 	admin.GET("/storage", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
+		report, _, scanErr := storage.fetch(c.Request.Context(), http.MethodGet)
+		if scanErr != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "storage_unavailable"})
+			return
+		}
 		current, err := stats.fetch(c.Request.Context())
 		var resources *serverStats
 		if err == nil {
 			resources = &current
 		}
-		c.JSON(http.StatusOK, gin.H{"stats": resources, "scan": storage.snapshot()})
+		c.JSON(http.StatusOK, gin.H{"stats": resources, "scan": report})
 	})
 	admin.POST("/storage/scan", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
-		if storage.configErr != nil {
+		report, status, err := storage.fetch(c.Request.Context(), http.MethodPost)
+		if err != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "storage_not_configured"})
 			return
 		}
-		if !storage.start() {
+		if status == http.StatusConflict {
 			c.JSON(http.StatusConflict, gin.H{"error": "scan_running_or_cooling_down"})
 			return
 		}
-		c.JSON(http.StatusAccepted, storage.snapshot())
+		c.JSON(http.StatusAccepted, report)
 	})
 }

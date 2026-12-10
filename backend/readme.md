@@ -402,6 +402,14 @@ Deploy the backend, frontend, and bot together; restart the bot to register `/li
 
 ## World download update requests
 
+Backups and recursive admin storage scans run in the separate [Go worker](cmd/worker/README.md).
+The authenticated API forwards admin starts/status requests to `WORKER_CONTROL_URL`
+using `WORLD_BACKUP_CONTROL_TOKEN`. The API no longer runs scan goroutines and
+the Discord bot no longer runs backup jobs. Deploy the worker alongside the API.
+`GET /me?include=minecraft` bundles the Minecraft link/player profile into the
+verified Discord session response for the profile page. Lookup failures leave
+Discord membership intact and return `minecraft.status=unavailable`.
+
 `GET/POST /me/world-backup-request` let signed-in Discord members request a new
 world download. The POST sends a notification through the helper bot to
 `WORLD_BACKUP_REQUEST_CHANNEL_ID`, defaulted by Compose to `1579739640573984858`.

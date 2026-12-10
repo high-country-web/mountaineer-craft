@@ -19,11 +19,12 @@ type backupProgress struct {
 	Phase       string     `json:"phase"`
 	StartedAt   *time.Time `json:"started_at"`
 	LastSuccess *time.Time `json:"last_success"`
+	LastError   string     `json:"last_error,omitempty"`
 }
 
 func validBackupPhase(phase string) bool {
 	switch phase {
-	case "idle", "recovering", "checking", "announcing", "capturing", "restarting", "publishing", "complete", "failed":
+	case "idle", "recovering", "checking", "announcing", "capturing", "restarting", "publishing", "complete", "interrupted", "failed":
 		return true
 	}
 	return false
@@ -36,8 +37,12 @@ type backupControl struct {
 }
 
 func newBackupControl() *backupControl {
+	endpoint := os.Getenv("WORKER_CONTROL_URL")
+	if endpoint == "" {
+		endpoint = os.Getenv("WORLD_BACKUP_CONTROL_URL")
+	}
 	return &backupControl{
-		endpoint: strings.TrimRight(os.Getenv("WORLD_BACKUP_CONTROL_URL"), "/") + "/world-backup",
+		endpoint: strings.TrimRight(endpoint, "/"),
 		token:    os.Getenv("WORLD_BACKUP_CONTROL_TOKEN"),
 		client:   &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -45,34 +50,42 @@ func newBackupControl() *backupControl {
 
 func (b *backupControl) fetch(ctx context.Context, method string) (backupProgress, int, error) {
 	var progress backupProgress
-	if b.token == "" || b.endpoint == "/world-backup" {
-		return progress, 0, errors.New("backup control not configured")
+	status, err := b.fetchJSON(ctx, method, "/world-backup", &progress)
+	if err == nil && status != http.StatusConflict && (!validBackupPhase(progress.Phase) || len(progress.LastError) > 1500) {
+		return progress, 0, errors.New("invalid backup status")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, b.endpoint, nil)
+	return progress, status, err
+}
+
+func (b *backupControl) fetchJSON(ctx context.Context, method, route string, result any) (int, error) {
+	if b.token == "" || b.endpoint == "" {
+		return 0, errors.New("worker control not configured")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, b.endpoint+route, nil)
 	if err != nil {
-		return progress, 0, err
+		return 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+b.token)
 	response, err := b.client.Do(req)
 	if err != nil {
-		return progress, 0, err
+		return 0, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusConflict {
-		return progress, response.StatusCode, nil
+		return response.StatusCode, nil
 	}
 	expected := http.StatusOK
 	if method == http.MethodPost {
 		expected = http.StatusAccepted
 	}
 	if response.StatusCode != expected {
-		return progress, 0, errors.New("backup control unavailable")
+		return 0, errors.New("worker control unavailable")
 	}
-	err = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&progress)
-	if err != nil || !validBackupPhase(progress.Phase) {
-		return progress, 0, errors.New("invalid backup status")
+	err = json.NewDecoder(io.LimitReader(response.Body, 16384)).Decode(result)
+	if err != nil {
+		return 0, errors.New("invalid worker response")
 	}
-	return progress, response.StatusCode, nil
+	return response.StatusCode, nil
 }
 
 func (b *backupControl) handle(c *gin.Context) {

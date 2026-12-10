@@ -129,7 +129,9 @@ type minecraftLinkSnapshot struct {
 // Cache the verified DiscordSRV snapshot durably across logins and redeploys.
 // Revalidate every five minutes; stale links never authorize an account.
 func (accounts *minecraftAccounts) lookup(ctx context.Context, discordID string) (string, error) {
-	accounts.mu.Lock()
+	if err := lockProfileContext(ctx, &accounts.mu); err != nil {
+		return "", err
+	}
 	defer accounts.mu.Unlock()
 	if accounts.err != nil {
 		return "", accounts.err
@@ -215,36 +217,64 @@ func (accounts *minecraftAccounts) readLinks(ctx context.Context) (map[string]st
 func (accounts *minecraftAccounts) handler(directory *playerDirectory) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
-		if accounts.path == "" && accounts.endpoint == "" && accounts.err == nil {
-			c.JSON(http.StatusOK, gin.H{"status": "not_configured"})
-			return
-		}
 		session := c.MustGet("discord_session").(discordSession)
-		uuid, err := accounts.lookup(c.Request.Context(), session.User.ID)
+		account, err := accounts.profile(c.Request.Context(), session.User.ID, directory)
 		if err != nil {
-			log.Print("[ERROR] Minecraft account lookup: could not read DiscordSRV account links")
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "minecraft_account_unavailable"})
 			return
 		}
-		if uuid == "" {
-			c.JSON(http.StatusOK, gin.H{"status": "not_linked"})
-			return
-		}
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
-		defer cancel()
-		var linkedPlayer *publicPlayer
-		directory.mu.Lock()
-		players, listErr := directory.list(ctx)
-		if listErr == nil {
-			for _, player := range players {
-				if strings.EqualFold(player.UUID, uuid) {
-					linkedPlayer = &player
-					break
-				}
+		c.JSON(http.StatusOK, account)
+	}
+}
+
+// Shared by the combined session response and the explicit account refresh.
+func (accounts *minecraftAccounts) profile(parent context.Context, discordID string, directory *playerDirectory) (gin.H, error) {
+	if accounts.path == "" && accounts.endpoint == "" && accounts.err == nil {
+		return gin.H{"status": "not_configured"}, nil
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	uuid, err := accounts.lookup(ctx, discordID)
+	if err != nil {
+		log.Print("[ERROR] Minecraft account lookup: could not read DiscordSRV account links")
+		return gin.H{"status": "unavailable"}, err
+	}
+	if uuid == "" {
+		return gin.H{"status": "not_linked"}, nil
+	}
+	var linkedPlayer *publicPlayer
+	if err := lockProfileContext(ctx, &directory.mu); err != nil {
+		return gin.H{"status": "linked", "uuid": uuid, "player": nil}, nil
+	}
+	players, listErr := directory.list(ctx)
+	if listErr == nil {
+		for _, player := range players {
+			if strings.EqualFold(player.UUID, uuid) {
+				linkedPlayer = &player
+				break
 			}
 		}
-		directory.mu.Unlock()
-		// Plan availability does not change the verified DiscordSRV link.
-		c.JSON(http.StatusOK, gin.H{"status": "linked", "uuid": uuid, "player": linkedPlayer})
+	}
+	directory.mu.Unlock()
+	// Plan availability does not change the verified DiscordSRV link.
+	return gin.H{"status": "linked", "uuid": uuid, "player": linkedPlayer}, nil
+}
+
+// Waiting behind a refresh must respect the combined profile's request budget.
+func lockProfileContext(ctx context.Context, mu *sync.Mutex) error {
+	if mu.TryLock() {
+		return nil
+	}
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if mu.TryLock() {
+				return nil
+			}
+		}
 	}
 }

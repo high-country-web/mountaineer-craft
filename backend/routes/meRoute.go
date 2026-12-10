@@ -84,10 +84,19 @@ func meRoute(me *gin.RouterGroup, directory *playerDirectory) {
 	requests := newWorldBackupRequests()
 	me.GET("/world-backup-request", requests.status)
 	me.POST("/world-backup-request", requests.request)
-	me.GET("", func(c *gin.Context) {
+	me.GET("", memberProfile(accounts, directory))
+}
+
+func memberProfile(accounts *minecraftAccounts, directory *playerDirectory) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		session := c.MustGet("discord_session").(discordSession)
-		c.JSON(http.StatusOK, gin.H{"id": session.User.ID, "username": session.User.Username, "email": session.User.Email, "avatar": session.User.Avatar, "in_guild": true, "is_admin": isAdmin(session.User.ID)})
-	})
+		profile := gin.H{"id": session.User.ID, "username": session.User.Username, "email": session.User.Email, "avatar": session.User.Avatar, "in_guild": true, "is_admin": isAdmin(session.User.ID)}
+		if c.Query("include") == "minecraft" {
+			// A Minecraft lookup failure must not invalidate Discord membership.
+			profile["minecraft"], _ = accounts.profile(c.Request.Context(), session.User.ID, directory)
+		}
+		c.JSON(http.StatusOK, profile)
+	}
 }
 
 func logoutRoute(c *gin.Context) {
