@@ -196,7 +196,15 @@ An empty allowlist denies everyone. The backend enforces these checks on
 `/admin/users`, `/admin/world-backup`, and the storage routes; hiding the navigation link
 is not the access control. The frontend forwards only its HttpOnly session token.
 
-The admin page shows Panel resource totals and a manually started background
+The `/admin` overview shows server state, uptime, CPU, memory, disk, and network
+totals, refreshed every 30 seconds. Shared navigation links to `/admin/users`,
+`/admin/world-downloads`, and `/admin/storage`. Selecting a user opens
+`/admin/users/:id` with stored sign-in and Minecraft-link details; the backend's
+`GET /admin/users/:id` uses the same admin guards as the directory and returns
+404 for an unknown user. All admin pages enforce access before rendering and
+preserve their destination when redirecting to sign in.
+
+The storage page shows Panel resource totals and a manually started background
 scan of Pterodactyl file-list metadata. The Client API key needs `file.read`
 (list directories), in addition to the existing resource permissions. Scans never
 read file contents, follow symlinks, delete files, or invoke shell commands. No

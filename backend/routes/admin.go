@@ -40,6 +40,7 @@ func adminRoutes(parent *gin.Engine) {
 	admin.GET("/world-backup", backups.handle)
 	admin.POST("/world-backup", backups.handle)
 	admin.GET("/users", websiteUsers)
+	admin.GET("/users/:id", websiteUserDetails)
 	admin.GET("/storage", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 		report, _, scanErr := storage.fetch(c.Request.Context(), http.MethodGet)

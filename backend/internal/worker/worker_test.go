@@ -404,6 +404,17 @@ func TestConfigSupportsStorageWithoutBackupAndPreservesRootPrefix(t *testing.T) 
 	if err != nil || c.Key != "mountaineer-latest.zip" {
 		t.Fatalf("explicit empty prefix changed object key: %s %v", c.Key, err)
 	}
+	for _, value := range []string{"", "5", "15", "30", "120", "1"} {
+		env["WORLD_BACKUP_OFFLINE_MINUTES"] = value
+		c, err = configFromEnv(read)
+		want := 5 * time.Minute
+		if value == "1" {
+			want = time.Minute
+		}
+		if err != nil || c.OfflineTimeout != want {
+			t.Fatalf("offline budget %q: got %s, want %s: %v", value, c.OfflineTimeout, want, err)
+		}
+	}
 	env["WORLD_BACKUP_FOLDERS"] = "world,../private"
 	if _, err = configFromEnv(read); err == nil {
 		t.Fatal("unsafe world root accepted")

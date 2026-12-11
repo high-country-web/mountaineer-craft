@@ -216,13 +216,13 @@ func (b *Backup) waitPower(ctx context.Context, target string) error {
 	for {
 		current, err := powerState(ctx, b.panel)
 		if err != nil {
-			return err
+			return fmt.Errorf("wait for server %s: %w", target, err)
 		}
 		if current == target {
 			return nil
 		}
 		if err = b.wait(ctx, 20*time.Second); err != nil {
-			return err
+			return fmt.Errorf("wait for server %s (last state %s): %w", target, current, err)
 		}
 	}
 }
@@ -235,24 +235,33 @@ func (b *Backup) recoverServer(parent context.Context) error {
 	defer cancel()
 	current, err := powerState(ctx, b.panel)
 	if err != nil {
-		return err
+		return fmt.Errorf("restart server: read power state: %w", err)
 	}
 	if current == "running" {
 		if err = b.wait(ctx, 25*time.Second); err != nil {
-			return err
+			return fmt.Errorf("restart server: confirm running: %w", err)
 		}
 		current, err = powerState(ctx, b.panel)
 		if err != nil {
-			return err
+			return fmt.Errorf("restart server: confirm power state: %w", err)
 		}
 	}
-	if current != "running" && current != "starting" {
-		if err = b.panel.request(ctx, "/power", "POST", map[string]string{"signal": "start"}, nil); err != nil {
-			return err
+	for current != "running" {
+		// A stop may still be in progress when capture times out. Wait for it
+		// to finish, and recheck after each start in case startup falls offline.
+		if current == "offline" {
+			log.Print("[INFO] Backup recovery requesting server start")
+			if err = b.panel.request(ctx, "/power", "POST", map[string]string{"signal": "start"}, nil); err != nil {
+				return fmt.Errorf("restart server: request start: %w", err)
+			}
 		}
-	}
-	if err = b.waitPower(ctx, "running"); err != nil {
-		return err
+		if err = b.wait(ctx, 20*time.Second); err != nil {
+			return fmt.Errorf("restart server: wait for running (last state %s): %w", current, err)
+		}
+		current, err = powerState(ctx, b.panel)
+		if err != nil {
+			return fmt.Errorf("restart server: read power state: %w", err)
+		}
 	}
 	b.state.RestartNeeded = false
 	return saveBackupState(b.c, b.state)
@@ -444,8 +453,13 @@ func (b *Backup) announce(ctx context.Context) error {
 }
 
 func (b *Backup) capture(parent context.Context, ignored string) (err error) {
-	ctx, cancel := context.WithTimeout(parent, b.c.OfflineTimeout)
+	// Stop/capture gets 60% of the budget; leave 40% for Minecraft startup.
+	// Recovery is independent of parent cancellation but shares this deadline.
+	budget := min(b.c.OfflineTimeout, 5*time.Minute)
+	deadline := time.Now().Add(budget)
+	ctx, cancel := context.WithTimeout(parent, budget*3/5)
 	defer cancel()
+	step := "persist stop intent"
 	id := make([]byte, 16)
 	if _, err = rand.Read(id); err != nil {
 		return err
@@ -461,21 +475,29 @@ func (b *Backup) capture(parent context.Context, ignored string) (err error) {
 	defer func() {
 		// Recovery has its own timeout and survives shutdown/capture cancellation.
 		if err != nil {
-			err = fmt.Errorf("capture: %w", err)
+			err = fmt.Errorf("capture: %s (capture limit %s, total downtime budget %s): %w", step, budget*3/5, budget, err)
 		}
 		phaseErr := b.phase("restarting")
-		recoveryErr := b.recoverServer(context.Background())
+		recovery, stop := context.WithDeadline(context.Background(), deadline)
+		defer stop()
+		recoveryErr := b.recoverServer(recovery)
+		if recoveryErr != nil && recovery.Err() != nil {
+			recoveryErr = fmt.Errorf("server did not return to running within downtime budget %s; recovery will keep retrying: %w", budget, recoveryErr)
+		}
 		err = errors.Join(err, phaseErr, recoveryErr)
 	}()
+	step = "request server stop"
 	if err = b.panel.request(ctx, "/power", "POST", map[string]string{"signal": "stop"}, nil); err != nil {
 		return err
 	}
+	step = "wait for server offline"
 	if err = b.waitPower(ctx, "offline"); err != nil {
 		return err
 	}
 	var created struct {
 		Attributes panelBackup `json:"attributes"`
 	}
+	step = "create Panel backup"
 	if err = b.panel.request(ctx, "/backups", "POST", map[string]string{"name": b.state.BackupName, "ignored": ignored}, &created); err != nil {
 		return err
 	}
@@ -487,10 +509,12 @@ func (b *Backup) capture(parent context.Context, ignored string) (err error) {
 		return err
 	}
 	for {
+		step = "read Panel backup status"
 		details, err := backupDetails(ctx, b.panel, b.state.BackupID)
 		if err != nil {
 			return err
 		}
+		step = "verify server remains offline"
 		current, err := powerState(ctx, b.panel)
 		if err != nil {
 			return err
@@ -504,6 +528,7 @@ func (b *Backup) capture(parent context.Context, ignored string) (err error) {
 			}
 			return nil
 		}
+		step = "wait for Panel backup completion"
 		if err = b.wait(ctx, 20*time.Second); err != nil {
 			return err
 		}

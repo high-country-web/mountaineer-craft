@@ -81,8 +81,10 @@ export default function AdminWorldBackupCard() {
         Backups run only when you start them here. Member requests send a Discord notification for
         you to review; they do not start a backup. Starting a backup announces a restart, waits 15
         minutes, then takes Minecraft offline while capturing the world. The server restarts before
-        the ZIP is prepared and published. Minecraft stays offline until capture finishes, which can
-        take several minutes or longer. The latest download is replaced when publishing succeeds.
+        the ZIP is prepared and published. The downtime budget is capped at five minutes, with up to
+        three minutes for stopping and capture and at least two reserved for startup. Slow captures
+        are abandoned so recovery can start. Server or Panel failures may delay recovery. The latest
+        download is replaced when publishing succeeds.
       </Text>
       <Box role="status" aria-live="polite" mb={4}>
         <Text color="#ffcc00">

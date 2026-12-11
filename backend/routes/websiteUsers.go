@@ -51,6 +51,36 @@ type websiteUser struct {
 	LinkCheckedAt string `json:"link_checked_at"`
 }
 
+func websiteUserDetails(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	id := c.Param("id")
+	if !discordAccountID.MatchString(id) {
+		c.JSON(400, gin.H{"error": "invalid_user_id"})
+		return
+	}
+	if utils.Rdb == nil {
+		c.JSON(503, gin.H{"error": "users_unavailable"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	row, err := utils.Rdb.HGetAll(ctx, websiteUserPrefix+id).Result()
+	if err != nil {
+		c.JSON(503, gin.H{"error": "users_unavailable"})
+		return
+	}
+	if row["first_login"] == "" {
+		c.JSON(404, gin.H{"error": "user_not_found"})
+		return
+	}
+	c.JSON(200, websiteUserFromRow(row))
+}
+
+func websiteUserFromRow(row map[string]string) websiteUser {
+	count, _ := strconv.ParseInt(row["login_count"], 10, 64)
+	return websiteUser{ID: row["id"], Username: row["username"], FirstLogin: row["first_login"], LastLogin: row["last_login"], LoginCount: count, MinecraftUUID: row["minecraft_uuid"], LinkCheckedAt: row["link_checked_at"]}
+}
+
 func websiteUsers(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	page, err := strconv.Atoi(c.DefaultQuery("page", "0"))
@@ -90,9 +120,7 @@ func websiteUsers(c *gin.Context) {
 	}
 	users := make([]websiteUser, 0, len(ids))
 	for _, command := range commands {
-		row := command.Val()
-		count, _ := strconv.ParseInt(row["login_count"], 10, 64)
-		users = append(users, websiteUser{ID: row["id"], Username: row["username"], FirstLogin: row["first_login"], LastLogin: row["last_login"], LoginCount: count, MinecraftUUID: row["minecraft_uuid"], LinkCheckedAt: row["link_checked_at"]})
+		users = append(users, websiteUserFromRow(command.Val()))
 	}
 	c.JSON(200, gin.H{"users": users, "total": total, "page": page})
 }

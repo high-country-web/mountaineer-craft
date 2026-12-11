@@ -71,11 +71,12 @@ func configFromEnv(env func(string) string) (Config, error) {
 		}
 		seen[folder], c.Folders[i] = true, folder
 	}
-	minutes, err := strconv.Atoi(defaultValue(env("WORLD_BACKUP_OFFLINE_MINUTES"), "30"))
+	minutes, err := strconv.Atoi(defaultValue(env("WORLD_BACKUP_OFFLINE_MINUTES"), "5"))
 	if err != nil || minutes < 1 || minutes > 120 {
 		return c, errors.New("WORLD_BACKUP_OFFLINE_MINUTES must be between 1 and 120")
 	}
-	c.OfflineTimeout = time.Duration(minutes) * time.Minute
+	// Retain compatibility with older deployments while enforcing the downtime cap.
+	c.OfflineTimeout = time.Duration(min(minutes, 5)) * time.Minute
 	c.MaxBytes, err = strconv.ParseInt(defaultValue(env("WORLD_BACKUP_MAX_BYTES"), "107374182400"), 10, 64)
 	if err != nil || c.MaxBytes < 1024 || c.MaxBytes > 500<<30 {
 		return c, errors.New("WORLD_BACKUP_MAX_BYTES must be between 1024 and 500 GiB")

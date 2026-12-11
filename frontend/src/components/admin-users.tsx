@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Box, Button, Flex, Heading, Text } from "@chakra-ui/react";
 import { isAdminUsers, type AdminUsers } from "@/lib/admin-users";
 
@@ -82,7 +83,12 @@ export default function AdminUsersCard() {
             {data?.users.map((user) => (
               <tr key={user.id} style={{ borderTop: "1px solid #ffffff20" }}>
                 <td style={{ padding: "12px" }}>
-                  <Text>{user.username}</Text>
+                  <Link
+                    href={`/admin/users/${user.id}`}
+                    style={{ color: "#ffcc00", textDecoration: "underline" }}
+                  >
+                    {user.username}
+                  </Link>
                   <Text color="#bbbbbb" fontSize="12px">
                     {user.id}
                   </Text>

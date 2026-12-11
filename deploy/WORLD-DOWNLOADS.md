@@ -1,7 +1,7 @@
 # Manual world downloads
 
 The Go worker creates a world-only ZIP when an administrator starts a backup
-from `/admin`, using the Pterodactyl Client API. It then replaces `mountaineer-latest.zip` in a private R2 bucket. No SSH
+from `/admin/world-downloads`, using the Pterodactyl Client API. It then replaces `mountaineer-latest.zip` in a private R2 bucket. No SSH
 access is needed. This job is disabled by default.
 
 ## Configure Coolify
@@ -20,7 +20,7 @@ WORLD_BACKUP_ENABLED=false
 WORLD_BACKUP_CONTROL_TOKEN=shared-random-secret-at-least-32-characters
 WORLD_BACKUP_REQUEST_CHANNEL_ID=1579739640573984858
 WORLD_BACKUP_FOLDERS=world,world_nether,world_the_end
-WORLD_BACKUP_OFFLINE_MINUTES=30
+WORLD_BACKUP_OFFLINE_MINUTES=5
 WORLD_BACKUP_MAX_BYTES=107374182400
 R2_ACCOUNT_ID=your-account-id
 R2_WORLD_BUCKET=your-private-bucket
@@ -85,12 +85,31 @@ enough free disk space for that file plus headroom. R2 uploads use sequential 64
 6. Validate the world files and create the ZIP; publish it to the fixed R2 key.
 7. Remove the job's temporary Pterodactyl backup and local ZIP.
 
-The offline timeout includes stopping and backup generation; restart recovery
-then has its own five-minute timeout. Backup creation can take considerably
-longer than an ordinary restart for a large world. On failure, the job attempts
+The downtime budget includes stopping, backup generation, and restart recovery.
+It defaults to five minutes, reserving three minutes for stopping/capture and
+two minutes for startup. A faster capture leaves more time for startup. If a
+capture exceeds its share, it is abandoned and Minecraft is restarted; the
+unfinished archive is never published. Large worlds may therefore need a
+host-level snapshot approach to produce backups within this budget.
+On failure, the job attempts
 to bring Minecraft online and retains the prior published ZIP unless uploading
 already completed. It never sends a kill action. If the Panel is unavailable,
 recovery retries every minute; bring the server online manually if necessary.
+Recovery waits for an in-progress stop to finish before requesting a start and
+rechecks power state throughout startup, requesting start again if it falls
+offline. Failures identify the capture operation and downtime budget,
+or the last observed power state when restart recovery times out.
+The worker cannot guarantee player availability within five minutes if the
+Panel is unavailable or Minecraft fails to start. It reports a budget overrun
+and retains restart intent so recovery continues on subsequent maintenance passes.
+
+If capture times out, check the Panel backup status and Wings logs to determine
+whether shutdown or backup generation stalled. `WORLD_BACKUP_OFFLINE_MINUTES`
+defaults to 5 and accepts 1–120 for compatibility, but values above 5 are capped
+at 5, including existing deployment overrides. Shorter budgets use the same
+60% capture / 40% restart split. This is separate from the announcement countdown.
+Repeated storage-scan HTTP 504s also warrant checking Panel/Wings availability
+and host load before retrying.
 
 State is saved in `WORKER_STATE_DIR/world-backup/state.json` before sending a stop.
 On worker startup, a recorded restart obligation is recovered before scheduling
@@ -118,7 +137,7 @@ to reach the worker and restrict the listener to a trusted network.
 
 With `WORLD_BACKUP_ENABLED=true` and the usual backup settings configured,
 authorized Discord administrators can use **Create fresh world download** on
-`/admin`, then confirm **Start countdown and backup**. The existing 15-minute
+`/admin/world-downloads`, then confirm **Start countdown and backup**. The existing 15-minute
 restart warnings, graceful stop, capture, restart, and publication run in the worker.
 The dashboard shows each phase and the last successful publication time; the
 process continues after closing the page. The same in-process lock protects
