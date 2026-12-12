@@ -10,7 +10,8 @@ Use **one worker instance**, with its existing persistent `bot-state` volume. Th
 job prevents overlap inside that instance and holds an OS file lock on the shared
 state directory to reject a second worker. Use one replica; workers on different
 volumes cannot coordinate. There are no automatic backup
-starts. Its one-minute timer performs recovery and cleanup only. Existing Panel
+starts. Its one-minute timer resumes accepted backups, checks Panel completion,
+retries recovery/publication, and cleans up temporary files. Existing Panel
 schedules are separate; review them yourself if you no longer want automatic restarts.
 
 Set these environment variables on the Compose resource:
@@ -41,11 +42,18 @@ The ZIP preserves server world folder layout. Paper/Bukkit dimension folders
 may need rearranging for single-player; this job does not convert their layout.
 World data includes player inventories, positions and world metadata.
 
-Starting a backup from the dashboard starts 15-minute restart warnings in
-Minecraft and through DiscordSRV's `broadcast` command. Minecraft is then stopped
-gracefully and stays offline until the Pterodactyl world capture finishes. This
-can take several minutes or longer for large worlds. It is not a filesystem
-snapshot. The server restarts before ZIP conversion and R2 upload begin.
+Starting a backup from the dashboard sends 15-minute restart warnings in Minecraft
+and Discord. **Restart and back up now** skips the countdown. Minecraft stops
+cleanly, the worker requests the world-only Panel backup, and Minecraft starts
+again as soon as the Panel accepts that request. The archive continues while
+Minecraft runs. The worker checks its status every minute and publishes the ZIP
+only after the Panel reports successful completion and Minecraft is running.
+
+**This is a live archive, not a filesystem snapshot.** The Panel reads files over
+time, so saves after restart can enter the archive and related files can reflect
+different moments. ZIP validation checks layout, paths, checksums and limits;
+it cannot prove Minecraft world consistency. For a consistent point-in-time copy
+with short downtime, configure a host-level snapshot or immutable staging copy.
 
 `WORLD_BACKUP_ENABLED=true` enables the manual admin action; it does not enable
 a nightly schedule. Legacy `WORLD_BACKUP_TIME` and `WORLD_BACKUP_TIMEZONE` values
@@ -75,49 +83,52 @@ enough free disk space for that file plus headroom. R2 uploads use sequential 64
 
 ## Manual backup sequence and recovery
 
-1. Validate configuration, R2 bucket access and world folder availability.
-2. Confirm Minecraft is running and announce the restart in Minecraft and Discord
-   at 15 minutes remaining, five minutes remaining, and shutdown. The countdown
-   lasts 15 minutes; request latency is accounted for between announcements.
-3. Persist restart intent, request a graceful stop, and wait for `offline`.
-4. Request a world-only Pterodactyl backup and poll until it completes.
-5. Start Minecraft and wait for `running` before downloading/converting the backup.
-6. Validate the world files and create the ZIP; publish it to the fixed R2 key.
-7. Remove the job's temporary Pterodactyl backup and local ZIP.
+1. Validate configuration, R2 bucket access, world folders and a free Panel backup slot.
+2. Send Minecraft/Discord restart warnings over 15 minutes, or just the immediate
+   warning when the administrator selects **Restart and back up now**.
+3. Persist restart intent, request a clean stop and wait for `offline`.
+4. Persist a unique backup name, request a world-only Panel backup and save its ID.
+5. Start Minecraft immediately after acceptance, without waiting for archiving.
+6. Check the Panel backup once per minute. There is no three-minute archive cutoff.
+7. When the Panel reports success and Minecraft is running, download the archive,
+   validate its world files, create the ZIP and atomically replace the R2 object.
+8. Delete this attempt's temporary Panel backup and local ZIP.
 
-The downtime budget includes stopping, backup generation, and restart recovery.
-It defaults to five minutes, reserving three minutes for stopping/capture and
-two minutes for startup. A faster capture leaves more time for startup. If a
-capture exceeds its share, it is abandoned and Minecraft is restarted; the
-unfinished archive is never published. Large worlds may therefore need a
-host-level snapshot approach to produce backups within this budget.
-On failure, the job attempts
-to bring Minecraft online and retains the prior published ZIP unless uploading
-already completed. It never sends a kill action. If the Panel is unavailable,
-recovery retries every minute; bring the server online manually if necessary.
-Recovery waits for an in-progress stop to finish before requesting a start and
-rechecks power state throughout startup, requesting start again if it falls
-offline. Failures identify the capture operation and downtime budget,
-or the last observed power state when restart recovery times out.
-The worker cannot guarantee player availability within five minutes if the
-Panel is unavailable or Minecraft fails to start. It reports a budget overrun
-and retains restart intent so recovery continues on subsequent maintenance passes.
+`WORLD_BACKUP_OFFLINE_MINUTES` is now the **restart target**, defaulting to five
+minutes. Values of 1–120 remain accepted for compatibility, with an effective
+maximum of five. Sixty percent is available for stopping and Panel acceptance;
+the remainder is reserved for startup. The archive's duration is separate.
+Panel errors or slow Minecraft startup can exceed the target. The worker never
+sends a kill action. It keeps restart intent and retries recovery, while retaining
+an accepted backup for completion and publication. No second stop/countdown is
+started while resuming an accepted attempt.
 
-If capture times out, check the Panel backup status and Wings logs to determine
-whether shutdown or backup generation stalled. `WORLD_BACKUP_OFFLINE_MINUTES`
-defaults to 5 and accepts 1–120 for compatibility, but values above 5 are capped
-at 5, including existing deployment overrides. Shorter budgets use the same
-60% capture / 40% restart split. This is separate from the announcement countdown.
-Repeated storage-scan HTTP 504s also warrant checking Panel/Wings availability
-and host load before retrying.
+State is saved in `WORKER_STATE_DIR/world-backup/state.json`. New accepted attempts
+with `panel_pending`, `panel_ready` or `publishing` status resume after worker
+restarts. A unique backup name allows reconciliation when the create response
+was lost. An attempt interrupted before Panel acceptance is not silently started
+again. Legacy failed/interrupted attempts retain their recovery/cleanup behavior;
+they are not automatically republished. Do not delete recovery state or change
+the configured server identity. Before disabling backups, ensure Minecraft is
+running: disabled workers do not make recovery calls.
 
-State is saved in `WORKER_STATE_DIR/world-backup/state.json` before sending a stop.
-On worker startup, a recorded restart obligation is recovered before scheduling
-another job. Do not delete this state or change the server identity during
-recovery. If disabling the job after an interrupted run, first confirm Minecraft
-is online; disabled jobs do not make recovery API calls. Running backups are
-not deleted; cleanup waits for completion. A random backup name lets recovery
-find a backup whose create response was lost.
+Transient Panel, startup, download and upload failures retain the accepted backup
+and schedule another check. An explicitly failed/missing Panel backup or invalid
+world archive fails the attempt without replacing the published download.
+Running archives are never deleted; cleanup waits for completion. Failed attempts
+can stay busy while recovery or cleanup is pending. Existing downloads stay
+available throughout archiving, ZIP preparation and upload.
+
+### Admin progress
+
+The admin page refreshes worker status every five seconds. Panel archive checks
+run once per minute. The page shows the current stage and elapsed time, last
+observed Minecraft power state and check time, Panel status and check time,
+next scheduled check, restart elapsed time, latest published timestamp, sanitized
+retry errors and the most recent 24 activity events. Downloads and uploads show
+actual transferred bytes; Panel archiving has no fabricated percentage because
+the Client API does not provide one. Status remains visible after navigation or
+worker restart. A retry badge means the accepted attempt is retained.
 
 R2 keeps the old object available during multipart upload; the new ZIP becomes
 available when completion succeeds. The website library reads its current size
@@ -138,7 +149,8 @@ to reach the worker and restrict the listener to a trusted network.
 With `WORLD_BACKUP_ENABLED=true` and the usual backup settings configured,
 authorized Discord administrators can use **Create fresh world download** on
 `/admin/world-downloads`, then confirm **Start countdown and backup**. The existing 15-minute
-restart warnings, graceful stop, capture, restart, and publication run in the worker.
+restart warnings, clean shutdown, Panel backup acceptance, restart, background
+completion checks and publication run in the worker.
 The dashboard shows each phase and the last successful publication time; the
 process continues after closing the page. The same in-process lock protects
 manual runs and recovery. Only one worker instance is supported.
@@ -157,7 +169,7 @@ Phase transitions also appear in the service console.
 In Coolify, open the **worker** service logs; with Compose, use
 `docker compose -f compose.production.yaml logs --since 24h worker`.
 
-Run `go test ./...` in `backend` and `npm run build` in `bot`.
+Run `go build ./...` in `backend` and `npm run build` in `bot`.
 Deploy the matching frontend, backend and worker versions. Confirm the folder names,
 backup slot, disk capacity and credentials above. To test, choose a maintenance
 window, set `WORLD_BACKUP_ENABLED=true`, and use the admin button. This performs

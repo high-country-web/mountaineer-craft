@@ -15,7 +15,7 @@ import (
 
 type archiveStore interface {
 	check(context.Context) error
-	upload(context.Context, string) error
+	upload(context.Context, string, func(int64, int64)) error
 }
 type r2Store struct {
 	client      *s3.Client
@@ -35,7 +35,7 @@ func (r *r2Store) check(ctx context.Context) error {
 
 // Upload disk sections sequentially: constant memory, multipart support above 5 GiB,
 // and the previous object remains live until CompleteMultipartUpload succeeds.
-func (r *r2Store) upload(ctx context.Context, file string) (err error) {
+func (r *r2Store) upload(ctx context.Context, file string, progress func(int64, int64)) (err error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return err
@@ -45,6 +45,7 @@ func (r *r2Store) upload(ctx context.Context, file string) (err error) {
 	if err != nil {
 		return err
 	}
+	progress(0, info.Size())
 	created, err := r.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: aws.String(r.bucket), Key: aws.String(r.key), ContentType: aws.String("application/zip"), ContentDisposition: aws.String(`attachment; filename="mountaineer-latest.zip"`), CacheControl: aws.String("private, no-store")})
 	if err != nil {
 		return fmt.Errorf("R2 create upload: %w", err)
@@ -76,6 +77,7 @@ func (r *r2Store) upload(ctx context.Context, file string) (err error) {
 			return errors.New("R2 returned no part ETag")
 		}
 		parts = append(parts, types.CompletedPart{ETag: part.ETag, PartNumber: aws.Int32(number)})
+		progress(offset+size, info.Size())
 	}
 	_, err = r.client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: aws.String(r.bucket), Key: aws.String(r.key), UploadId: created.UploadId, MultipartUpload: &types.CompletedMultipartUpload{Parts: parts}})
 	if err != nil {

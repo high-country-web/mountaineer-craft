@@ -25,7 +25,7 @@ Internal endpoints require `Authorization: Bearer <control token>` except for
 
 | Endpoint             | Behavior                                                                                               |
 | -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `GET /world-backup`  | Current phase, timestamps, running/configured flags and sanitized last error                           |
+| `GET /world-backup`  | Phase, stage details, server/Panel status, transfer bytes, recent events and retry errors              |
 | `POST /world-backup` | Persist an accepted manual attempt, return 202 immediately; overlapping/recovering attempts return 409 |
 | `GET /storage`       | Current or cached scan report                                                                          |
 | `POST /storage/scan` | Start a bounded scan, return 202; running scans and five-minute cooldown return 409                    |
@@ -35,12 +35,16 @@ Backups default to the existing 15-minute announcements. Administrators can choo
 **Restart and back up now** (forwarded as `POST /world-backup?immediate=true`) to
 skip the countdown and send only the immediate Minecraft and Discord restart
 announcements. This disconnects players immediately and uses the same clean
-shutdown, world filtering, capture timeout, restart recovery, and atomic R2
+shutdown, world filtering, early restart, background archiving, and atomic R2
 multipart replacement. It cannot bypass an active backup or pending recovery.
 Deploy the frontend, backend, and worker together for this option.
-The timer only retries recovery
-and cleanup. Accepted attempts survive restarts as interrupted tasks; they never
-automatically repeat an announced shutdown. Errors and timestamps persist in
+The timer checks accepted Panel backups every minute, resumes publication, retries
+recovery and cleans up. Once the Panel accepts a backup, Minecraft is restarted
+without waiting for the archive to finish. Accepted backups resume after worker
+restarts; they never automatically repeat an announced shutdown. The five-minute
+setting is a restart target, not an archive timeout. Archiving after restart is a
+live copy and can include later saves; consistent point-in-time capture requires
+a host-level snapshot or staging copy. Errors and timestamps persist in
 `world-backup/state.json` and are visible to administrators. Credentials and
 signed URLs are redacted. The worker uses no Discord bot token.
 
@@ -56,5 +60,4 @@ restart recovery with a separate five-minute deadline before exit. Compose sets
 Do not delete state to clear an error. First confirm Minecraft is running and
 inspect worker logs: `docker compose -f compose.production.yaml logs worker`.
 
-Run `go test ./...` from `backend`. Tests use fake upstreams and temporary files;
-they never stop a real Minecraft server or publish an R2 object.
+Run `go build ./...` from `backend` to compile the backend and worker.

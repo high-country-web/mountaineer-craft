@@ -75,7 +75,7 @@ func configFromEnv(env func(string) string) (Config, error) {
 	if err != nil || minutes < 1 || minutes > 120 {
 		return c, errors.New("WORLD_BACKUP_OFFLINE_MINUTES must be between 1 and 120")
 	}
-	// Retain compatibility with older deployments while enforcing the downtime cap.
+	// Retain the old setting as the restart target; archive completion runs online.
 	c.OfflineTimeout = time.Duration(min(minutes, 5)) * time.Minute
 	c.MaxBytes, err = strconv.ParseInt(defaultValue(env("WORLD_BACKUP_MAX_BYTES"), "107374182400"), 10, 64)
 	if err != nil || c.MaxBytes < 1024 || c.MaxBytes > 500<<30 {

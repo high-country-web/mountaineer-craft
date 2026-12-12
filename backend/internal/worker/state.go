@@ -11,15 +11,16 @@ import (
 
 // Legacy field names deliberately match the bot's recovery file.
 type backupState struct {
-	Endpoint      string     `json:"endpoint"`
-	RestartNeeded bool       `json:"restartNeeded,omitempty"`
-	BackupID      string     `json:"backupID,omitempty"`
-	BackupName    string     `json:"backupName,omitempty"`
-	LastSuccess   *time.Time `json:"lastSuccess,omitempty"`
-	StartedAt     *time.Time `json:"startedAt,omitempty"`
-	Status        string     `json:"status,omitempty"`
-	Phase         string     `json:"phase,omitempty"`
-	LastError     string     `json:"lastError,omitempty"`
+	Endpoint      string        `json:"endpoint"`
+	RestartNeeded bool          `json:"restartNeeded,omitempty"`
+	BackupID      string        `json:"backupID,omitempty"`
+	BackupName    string        `json:"backupName,omitempty"`
+	LastSuccess   *time.Time    `json:"lastSuccess,omitempty"`
+	StartedAt     *time.Time    `json:"startedAt,omitempty"`
+	Status        string        `json:"status,omitempty"`
+	Phase         string        `json:"phase,omitempty"`
+	LastError     string        `json:"lastError,omitempty"`
+	Details       BackupDetails `json:"details,omitempty"`
 }
 
 func loadBackupState(c Config) (backupState, error) {

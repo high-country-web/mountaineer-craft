@@ -57,7 +57,6 @@ Build and restart the bot to publish the panels and enable the flow. Local check
 
 ```sh
 npm run build
-node --import tsx --test tests/itemRequests.test.mjs
 ```
 
 ## Plugin update checks

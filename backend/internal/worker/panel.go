@@ -124,6 +124,7 @@ type panelBackup struct {
 	Name        string     `json:"name"`
 	CompletedAt *time.Time `json:"completed_at"`
 	Successful  bool       `json:"is_successful"`
+	Bytes       int64      `json:"bytes"`
 }
 
 func backupDetails(ctx context.Context, p panelAPI, id string) (panelBackup, error) {

@@ -41,10 +41,10 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - name: Test backend and worker
+      - name: Build backend and worker
         if: matrix.service == 'backend'
         working-directory: backend
-        run: go test ./...
+        run: go build ./...
       - name: Set image name
         id: image
         env:

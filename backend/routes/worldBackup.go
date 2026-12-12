@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"backend/internal/worker"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,18 +14,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type backupProgress struct {
-	Configured  bool       `json:"configured"`
-	Running     bool       `json:"running"`
-	Phase       string     `json:"phase"`
-	StartedAt   *time.Time `json:"started_at"`
-	LastSuccess *time.Time `json:"last_success"`
-	LastError   string     `json:"last_error,omitempty"`
-}
+type backupProgress = worker.BackupProgress
 
 func validBackupPhase(phase string) bool {
 	switch phase {
-	case "idle", "recovering", "checking", "announcing", "capturing", "restarting", "publishing", "complete", "interrupted", "failed":
+	case "idle", "recovering", "checking", "announcing", "capturing", "stopping", "starting_backup", "waiting_backup", "downloading", "uploading", "cleaning", "restarting", "publishing", "complete", "interrupted", "failed":
 		return true
 	}
 	return false
@@ -55,7 +49,7 @@ func (b *backupControl) fetch(ctx context.Context, method string, immediate bool
 		route += "?immediate=true"
 	}
 	status, err := b.fetchJSON(ctx, method, route, &progress)
-	if err == nil && status != http.StatusConflict && (!validBackupPhase(progress.Phase) || len(progress.LastError) > 1500) {
+	if err == nil && status != http.StatusConflict && (!validBackupPhase(progress.Phase) || len(progress.LastError) > 1500 || len(progress.Message) > 1500 || len(progress.Events) > 24 || progress.TransferredBytes < 0 || progress.TotalBytes < 0) {
 		return progress, 0, errors.New("invalid backup status")
 	}
 	return progress, status, err
