@@ -20,7 +20,12 @@ func Handler(token string, b *Backup, s *StorageScanner) http.Handler {
 			w.WriteHeader(405)
 			return
 		}
-		progress, status, err := b.Start()
+		immediate := r.URL.Query().Get("immediate")
+		if immediate != "" && immediate != "true" && immediate != "false" {
+			jsonResponse(w, 400, map[string]string{"error": "invalid_backup_mode"})
+			return
+		}
+		progress, status, err := b.Start(immediate == "true")
 		if err != nil {
 			if status == 503 {
 				log.Printf("[ERROR] Accept backup: %s", b.errorDetails(err))

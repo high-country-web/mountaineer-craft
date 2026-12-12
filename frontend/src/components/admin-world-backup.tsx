@@ -36,11 +36,11 @@ export default function AdminWorldBackupCard() {
     };
   }, [load]);
 
-  async function start() {
+  async function start(immediate = false) {
     setBusy(true);
     setConfirming(false);
     try {
-      const response = await fetch("/api/admin/world-backup", {
+      const response = await fetch(`/api/admin/world-backup${immediate ? "?immediate=true" : ""}`, {
         method: "POST",
         signal: AbortSignal.timeout(20000),
       });
@@ -80,11 +80,12 @@ export default function AdminWorldBackupCard() {
       <Text color="#bbbbbb" lineHeight="1.8" mb={4}>
         Backups run only when you start them here. Member requests send a Discord notification for
         you to review; they do not start a backup. Starting a backup announces a restart, waits 15
-        minutes, then takes Minecraft offline while capturing the world. The server restarts before
-        the ZIP is prepared and published. The downtime budget is capped at five minutes, with up to
-        three minutes for stopping and capture and at least two reserved for startup. Slow captures
-        are abandoned so recovery can start. Server or Panel failures may delay recovery. The latest
-        download is replaced when publishing succeeds.
+        minutes, then takes Minecraft offline while capturing the world. You can also restart and
+        back up now to skip the countdown; this immediately disconnects players. The server restarts
+        before the ZIP is prepared and published. The downtime budget is capped at five minutes,
+        with up to three minutes for stopping and capture and at least two reserved for startup.
+        Slow captures are abandoned so recovery can start. Server or Panel failures may delay
+        recovery. The latest download is replaced when publishing succeeds.
       </Text>
       <Box role="status" aria-live="polite" mb={4}>
         <Text color="#ffcc00">
@@ -118,11 +119,15 @@ export default function AdminWorldBackupCard() {
       {confirming && !disabled ? (
         <Box mb={4}>
           <Text mb={3}>
-            Start the 15-minute restart countdown and create a fresh world download?
+            Create a fresh world download with a 15-minute countdown, or restart now and disconnect
+            players immediately?
           </Text>
           <Flex gap={3} wrap="wrap">
             <Button onClick={() => void start()} bg="#ffcc00" color="#111111">
               Start countdown and backup
+            </Button>
+            <Button onClick={() => void start(true)} bg="#ffba93" color="#111111">
+              Restart and back up now
             </Button>
             <Button onClick={() => setConfirming(false)} variant="outline" color="inherit">
               Cancel

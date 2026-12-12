@@ -88,12 +88,18 @@ compatibility; review release notes before updating. `stripSuffixes` is an
 explicit list for platform suffixes such as LuckPerms' `-bukkit`.
 
 Set a plugin's `installedVersion` to pin its known installed version, or leave it
-null and set the bot's three `PTERODACTYL_*` variables to read startup version
-announcements from `/logs/latest.log`. These settings must be present on the bot
-as well as the backend. Panel file-read-content permission is required. Logs over
-4 MiB or unavailable startup lines leave versions unknown; no version is guessed
-from a jar filename. Pinned versions take priority and must be maintained after
-manual updates. Aliases cover alternate names used in startup logs.
+null to read installed versions from Plan's `/v1/pluginHistory?server=<UUID>`.
+The bot uses `/v1/networkMetadata` to select a server only when exactly one is
+reported. With multiple servers, set `PLAN_SERVER_ID` to the intended server's
+UUID. The Plan account needs access to server metadata and plugin history;
+an explicit server skips metadata discovery. Pinned versions take priority and
+must be maintained after manual updates. Aliases cover alternate plugin names.
+Pterodactyl logs are not used for this check.
+
+An older deployed bot using `/v1/network/servers` can return HTTP 400 and leave
+all installed versions unknown. Rebuild and redeploy the bot image with the
+current source, then use **Refresh** on the report. Restarting an old image
+does not load newer source. Discovery and history failures are labeled separately.
 
 `GITHUB_TOKEN` is optional; supplying one raises the public GitHub API rate limit.
 Only GitHub requests receive it. Results are cached for five minutes, concurrent

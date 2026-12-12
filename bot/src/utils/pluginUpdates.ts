@@ -271,27 +271,64 @@ export function installedVersionsFromPlan(value: unknown): Map<string, string> {
   return versions;
 }
 
-async function resolvePlanServerId(): Promise<string> {
-  const configured = process.env.PLAN_SERVER_ID?.trim();
+type PlanRequest = (endpoint: string) => Promise<Response>;
+
+async function planRequest(request: PlanRequest, endpoint: string, operation: string) {
+  try {
+    return await request(endpoint);
+  } catch (error) {
+    // Only surface the client's sanitized errors, never an arbitrary fetch URL/body.
+    const reason =
+      error instanceof Error && /^Plan API /.test(error.message)
+        ? error.message
+        : "Plan API unavailable";
+    throw new Error(
+      `${operation}: ${reason}; check the deployed bot version, PLAN_SERVER_ID and Plan account permissions`,
+    );
+  }
+}
+
+async function resolvePlanServerId(
+  request: PlanRequest,
+  selectedServer: string | undefined,
+): Promise<string> {
+  const configured = selectedServer?.trim();
   if (configured) return configured;
 
   // Plan's network metadata includes the server UUID without using the
   // deprecated /v1/network/servers endpoint.
-  const response = await playerAnalyticsClient.request("/v1/networkMetadata");
+  const response = await planRequest(
+    request,
+    "/v1/networkMetadata",
+    "Plan server discovery failed",
+  );
   const payload: unknown = await response.json();
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const servers = object(payload) && Array.isArray(payload.servers) ? payload.servers : [];
+  if (servers.length !== 1)
+    throw new Error(
+      "Plan must report exactly one server for automatic selection; set PLAN_SERVER_ID to the intended server UUID",
+    );
   const firstServer = servers[0];
   const serverId = object(firstServer) ? firstServer.serverUUID : undefined;
   if (typeof serverId !== "string" || !uuid.test(serverId))
-    throw new Error("Plan network metadata did not include a valid first server UUID");
+    throw new Error(
+      "Plan network metadata did not include a valid server UUID; set PLAN_SERVER_ID explicitly",
+    );
   return serverId;
 }
 
-async function planInstalledVersions(): Promise<Map<string, string>> {
-  const server = await resolvePlanServerId();
+export async function planInstalledVersions(
+  request: PlanRequest = (endpoint) => playerAnalyticsClient.request(endpoint),
+  selectedServer: string | undefined = process.env.PLAN_SERVER_ID,
+): Promise<Map<string, string>> {
+  const server = await resolvePlanServerId(request, selectedServer);
   const query = new URLSearchParams({ server });
-  const response = await playerAnalyticsClient.request(`/v1/pluginHistory?${query}`);
+  const response = await planRequest(
+    request,
+    `/v1/pluginHistory?${query}`,
+    "Plan plugin history failed",
+  );
   const versions = installedVersionsFromPlan(await response.json());
   if (!versions.size)
     throw new Error(

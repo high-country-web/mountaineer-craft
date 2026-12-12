@@ -204,14 +204,14 @@ func prepareBackup(t *testing.T) (*Backup, *fakePanel, *fakeStore) {
 
 func TestBackupLifecycleAndRecovery(t *testing.T) {
 	b, p, s := prepareBackup(t)
-	progress, status, err := b.Start()
+	progress, status, err := b.Start(false)
 	if err != nil || status != 202 || !progress.Running {
 		t.Fatalf("start: %+v %d %v", progress, status, err)
 	}
-	if _, status, _ := b.Start(); status != 409 {
+	if _, status, _ := b.Start(false); status != 409 {
 		t.Fatal("overlapping backup accepted")
 	}
-	if err := b.runBackup(context.Background()); err != nil {
+	if err := b.runBackup(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	if !s.checked || !s.uploaded || p.power != "running" || b.state.RestartNeeded || b.state.BackupID != "" || b.state.Status != "published" {
@@ -227,6 +227,48 @@ func TestBackupLifecycleAndRecovery(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(b.c.Directory, "world.zip")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("temporary ZIP retained")
+	}
+}
+
+func TestImmediateBackupSkipsCountdownAndRecovers(t *testing.T) {
+	b, p, s := prepareBackup(t)
+	h := Handler(b.c.ControlToken, b, NewStorageScanner(context.Background(), b.c))
+	r := httptest.NewRequest("POST", "/world-backup?immediate=true", nil)
+	r.Header.Set("Authorization", "Bearer "+b.c.ControlToken)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 202 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	immediate := <-b.queue
+	if !immediate {
+		t.Fatal("immediate mode was lost before execution")
+	}
+	if _, status, _ := b.Start(true); status != 409 {
+		t.Fatal("immediate mode bypassed overlap protection")
+	}
+	b.wait = func(ctx context.Context, d time.Duration) error {
+		if d >= time.Minute {
+			t.Fatalf("immediate backup waited for countdown: %s", d)
+		}
+		return ctx.Err()
+	}
+	if err := b.runBackup(context.Background(), immediate); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(strings.Join(p.requests, "\n"), "POST /command") != 2 {
+		t.Fatal("expected only immediate Minecraft and Discord restart announcements")
+	}
+	if !s.uploaded || p.power != "running" || b.state.RestartNeeded {
+		t.Fatal("immediate backup did not publish and recover")
+	}
+}
+
+func TestImmediateBackupRetainsRecoveryGate(t *testing.T) {
+	b, _, _ := prepareBackup(t)
+	b.blocked = true
+	if _, status, _ := b.Start(true); status != 409 {
+		t.Fatal("immediate mode bypassed recovery gate")
 	}
 }
 
@@ -290,7 +332,7 @@ func TestLegacyStateRecoveryAndDurableDiagnostics(t *testing.T) {
 func TestPreflightFailureNeverStopsMinecraft(t *testing.T) {
 	b, p, s := prepareBackup(t)
 	s.fail = true
-	if err := b.runBackup(context.Background()); err == nil {
+	if err := b.runBackup(context.Background(), false); err == nil {
 		t.Fatal("expected preflight failure")
 	}
 	for _, request := range p.requests {

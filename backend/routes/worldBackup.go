@@ -48,9 +48,13 @@ func newBackupControl() *backupControl {
 	}
 }
 
-func (b *backupControl) fetch(ctx context.Context, method string) (backupProgress, int, error) {
+func (b *backupControl) fetch(ctx context.Context, method string, immediate bool) (backupProgress, int, error) {
 	var progress backupProgress
-	status, err := b.fetchJSON(ctx, method, "/world-backup", &progress)
+	route := "/world-backup"
+	if method == http.MethodPost && immediate {
+		route += "?immediate=true"
+	}
+	status, err := b.fetchJSON(ctx, method, route, &progress)
 	if err == nil && status != http.StatusConflict && (!validBackupPhase(progress.Phase) || len(progress.LastError) > 1500) {
 		return progress, 0, errors.New("invalid backup status")
 	}
@@ -90,7 +94,12 @@ func (b *backupControl) fetchJSON(ctx context.Context, method, route string, res
 
 func (b *backupControl) handle(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
-	progress, status, err := b.fetch(c.Request.Context(), c.Request.Method)
+	immediate := c.Query("immediate")
+	if c.Request.Method == http.MethodPost && immediate != "" && immediate != "true" && immediate != "false" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_backup_mode"})
+		return
+	}
+	progress, status, err := b.fetch(c.Request.Context(), c.Request.Method, immediate == "true")
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "backup_unavailable"})
 		return

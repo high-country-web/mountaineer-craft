@@ -31,8 +31,14 @@ Internal endpoints require `Authorization: Bearer <control token>` except for
 | `POST /storage/scan` | Start a bounded scan, return 202; running scans and five-minute cooldown return 409                    |
 | `GET /health`        | Worker HTTP liveness; upstream failures are reported separately through task status                    |
 
-Backups keep the existing 15-minute announcements, world filtering, restart
-recovery, and atomic R2 multipart replacement. The timer only retries recovery
+Backups default to the existing 15-minute announcements. Administrators can choose
+**Restart and back up now** (forwarded as `POST /world-backup?immediate=true`) to
+skip the countdown and send only the immediate Minecraft and Discord restart
+announcements. This disconnects players immediately and uses the same clean
+shutdown, world filtering, capture timeout, restart recovery, and atomic R2
+multipart replacement. It cannot bypass an active backup or pending recovery.
+Deploy the frontend, backend, and worker together for this option.
+The timer only retries recovery
 and cleanup. Accepted attempts survive restarts as interrupted tasks; they never
 automatically repeat an announced shutdown. Errors and timestamps persist in
 `world-backup/state.json` and are visible to administrators. Credentials and

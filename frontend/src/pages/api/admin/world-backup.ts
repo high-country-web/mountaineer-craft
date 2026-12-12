@@ -16,10 +16,19 @@ export default async function worldBackup(req: NextApiRequest, res: NextApiRespo
       return res.status(403).json({ error: "invalid_origin" });
     }
   }
+  const immediate = req.query.immediate;
+  if (
+    req.method === "POST" &&
+    immediate !== undefined &&
+    immediate !== "true" &&
+    immediate !== "false"
+  )
+    return res.status(400).json({ error: "invalid_backup_mode" });
+  const suffix = req.method === "POST" && immediate === "true" ? "?immediate=true" : "";
   const token = readCookie(req.headers.cookie, SESSION_COOKIE);
   if (!token) return res.status(401).json({ error: "unauthenticated" });
   try {
-    const response = await fetch(`${API_BASE_URL}/admin/world-backup`, {
+    const response = await fetch(`${API_BASE_URL}/admin/world-backup${suffix}`, {
       method: req.method,
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",

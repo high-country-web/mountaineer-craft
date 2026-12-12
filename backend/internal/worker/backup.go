@@ -29,7 +29,7 @@ type Backup struct {
 	state         backupState
 	progress      BackupProgress
 	busy, blocked bool
-	queue         chan struct{}
+	queue         chan bool
 	panel         panelAPI
 	store         archiveStore
 	wait          func(context.Context, time.Duration) error
@@ -37,7 +37,7 @@ type Backup struct {
 }
 
 func NewBackup(c Config) (*Backup, error) {
-	b := &Backup{c: c, queue: make(chan struct{}, 1), panel: newPanel(c), wait: wait, now: time.Now, progress: BackupProgress{Configured: c.Enabled, Phase: "idle"}}
+	b := &Backup{c: c, queue: make(chan bool, 1), panel: newPanel(c), wait: wait, now: time.Now, progress: BackupProgress{Configured: c.Enabled, Phase: "idle"}}
 	if !c.Enabled {
 		return b, nil
 	}
@@ -73,7 +73,7 @@ func (b *Backup) Snapshot() BackupProgress {
 	return p
 }
 
-func (b *Backup) Start() (BackupProgress, int, error) {
+func (b *Backup) Start(immediate bool) (BackupProgress, int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.c.Enabled {
@@ -94,8 +94,8 @@ func (b *Backup) Start() (BackupProgress, int, error) {
 	}
 	b.progress = BackupProgress{Configured: true, Running: true, Phase: "checking", StartedAt: &now, LastSuccess: b.state.LastSuccess}
 	b.busy = true
-	b.queue <- struct{}{}
-	log.Print("[INFO] Manual world backup accepted")
+	b.queue <- immediate
+	log.Printf("[INFO] Manual world backup accepted (immediate=%t)", immediate)
 	return b.progress, 202, nil
 }
 
@@ -109,8 +109,8 @@ func (b *Backup) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-b.queue:
-			err := b.runBackup(ctx)
+		case immediate := <-b.queue:
+			err := b.runBackup(ctx, immediate)
 			if err != nil {
 				b.recordFailure(err)
 			}
@@ -421,7 +421,7 @@ func (b *Backup) preflight(ctx context.Context) (string, error) {
 	return ignored, nil
 }
 
-func (b *Backup) announce(ctx context.Context) error {
+func (b *Backup) announce(ctx context.Context, immediate bool) error {
 	shutdown := b.now().Add(15 * time.Minute)
 	for i, warning := range []struct {
 		remaining          time.Duration
@@ -431,7 +431,10 @@ func (b *Backup) announce(ctx context.Context) error {
 		{5 * time.Minute, "§e⚠ Restart in 5 minutes!", "The server will restart in 5 minutes!"},
 		{0, "§e⚠ Server Restarting!", "The server is now restarting!"},
 	} {
-		if i > 0 {
+		if immediate && warning.remaining > 0 {
+			continue
+		}
+		if i > 0 && !immediate {
 			if err := b.wait(ctx, max(time.Duration(0), shutdown.Add(-warning.remaining).Sub(b.now()))); err != nil {
 				return err
 			}
@@ -535,7 +538,7 @@ func (b *Backup) capture(parent context.Context, ignored string) (err error) {
 	}
 }
 
-func (b *Backup) runBackup(ctx context.Context) (err error) {
+func (b *Backup) runBackup(ctx context.Context, immediate bool) (err error) {
 	zipPath := filepath.Join(b.c.Directory, "world.zip")
 	defer func() {
 		removeErr := removeIfPresent(zipPath)
@@ -554,7 +557,7 @@ func (b *Backup) runBackup(ctx context.Context) (err error) {
 	if err = b.phase("announcing"); err != nil {
 		return err
 	}
-	if err = b.announce(ctx); err != nil {
+	if err = b.announce(ctx, immediate); err != nil {
 		return err
 	}
 	if err = b.phase("capturing"); err != nil {

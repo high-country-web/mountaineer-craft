@@ -2,7 +2,7 @@ export const backupPhases = {
   idle: "Ready",
   recovering: "Checking recovery and cleaning up the previous backup",
   checking: "Checking world folders and storage",
-  announcing: "Restart warnings in progress (15 minutes)",
+  announcing: "Announcing restart (15-minute countdown unless immediate restart was selected)",
   capturing: "Server offline · capturing world data",
   restarting: "Starting Minecraft",
   publishing: "Server online · preparing and publishing the ZIP",
