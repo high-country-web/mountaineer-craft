@@ -40,6 +40,10 @@ Use `/warp <name>` with one of these warp names:
 
 You can also view the [online server map](https://map.mountaineercraft.net/).
 
+## World Border
+
+The Overworld border is **25,000 blocks across**, centered at the hub: **12,500 blocks in each direction**. See [World Border](guides/world-border.md) for the exploration limit and how it differs from claim blocks.
+
 ## Player Analytics
 
 Register for a player activity page using the [Play Analytics guide](guides/play-analytics.md).
