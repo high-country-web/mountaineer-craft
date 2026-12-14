@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 )
 
 var folderPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
@@ -19,7 +20,8 @@ type Config struct {
 	Enabled                                       bool
 	Endpoint, PanelToken, ControlToken, Directory string
 	Folders                                       []string
-	OfflineTimeout                                time.Duration
+	NightlyTime                                   string
+	Zone                                          *time.Location
 	MaxBytes                                      int64
 	Account, Bucket, Key, AccessKey, Secret       string
 }
@@ -71,12 +73,20 @@ func configFromEnv(env func(string) string) (Config, error) {
 		}
 		seen[folder], c.Folders[i] = true, folder
 	}
-	minutes, err := strconv.Atoi(defaultValue(env("WORLD_BACKUP_OFFLINE_MINUTES"), "5"))
-	if err != nil || minutes < 1 || minutes > 120 {
-		return c, errors.New("WORLD_BACKUP_OFFLINE_MINUTES must be between 1 and 120")
+	var err error
+	c.NightlyTime = defaultValue(env("WORLD_BACKUP_TIME"), "02:00")
+	if c.NightlyTime == "off" {
+		c.NightlyTime = ""
+	} else {
+		t, parseErr := time.Parse("15:04", c.NightlyTime)
+		if parseErr != nil || t.Format("15:04") != c.NightlyTime {
+			return c, errors.New("WORLD_BACKUP_TIME must be HH:MM or off")
+		}
+		c.Zone, err = time.LoadLocation(defaultValue(env("WORLD_BACKUP_TIMEZONE"), "America/New_York"))
+		if err != nil {
+			return c, fmt.Errorf("WORLD_BACKUP_TIMEZONE: %w", err)
+		}
 	}
-	// Retain the old setting as the restart target; archive completion runs online.
-	c.OfflineTimeout = time.Duration(min(minutes, 5)) * time.Minute
 	c.MaxBytes, err = strconv.ParseInt(defaultValue(env("WORLD_BACKUP_MAX_BYTES"), "107374182400"), 10, 64)
 	if err != nil || c.MaxBytes < 1024 || c.MaxBytes > 500<<30 {
 		return c, errors.New("WORLD_BACKUP_MAX_BYTES must be between 1024 and 500 GiB")

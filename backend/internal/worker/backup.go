@@ -58,7 +58,7 @@ type Backup struct {
 	state         backupState
 	progress      BackupProgress
 	busy, blocked bool
-	queue         chan bool
+	queue         chan struct{}
 	panel         panelAPI
 	store         archiveStore
 	wait          func(context.Context, time.Duration) error
@@ -66,7 +66,7 @@ type Backup struct {
 }
 
 func NewBackup(c Config) (*Backup, error) {
-	b := &Backup{c: c, queue: make(chan bool, 1), panel: newPanel(c), wait: wait, now: time.Now, progress: BackupProgress{Configured: c.Enabled, Phase: "idle"}}
+	b := &Backup{c: c, queue: make(chan struct{}, 1), panel: newPanel(c), wait: wait, now: time.Now, progress: BackupProgress{Configured: c.Enabled, Phase: "idle"}}
 	if !c.Enabled {
 		return b, nil
 	}
@@ -83,7 +83,7 @@ func NewBackup(c Config) (*Backup, error) {
 	switch {
 	case b.pendingPublication():
 		b.progress.Phase = "recovering"
-		b.progress.Message = "Resuming the accepted Panel backup; no new restart countdown will be started."
+		b.progress.Message = "Resuming the accepted Panel backup."
 	case s.Status == "published":
 		b.progress.Phase = "complete"
 	case s.LastError != "" || s.Status == "failed":
@@ -107,7 +107,7 @@ func (b *Backup) Snapshot() BackupProgress {
 	return p
 }
 
-func (b *Backup) Start(immediate bool) (BackupProgress, int, error) {
+func (b *Backup) Start(nightly bool) (BackupProgress, int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.c.Enabled {
@@ -117,20 +117,32 @@ func (b *Backup) Start(immediate bool) (BackupProgress, int, error) {
 		return b.progress, 409, errors.New("backup_running")
 	}
 	now := b.now().UTC()
+	event := "Manual backup accepted."
+	previous := b.state
+	nightlyDate := ""
+	if nightly {
+		local := now.In(b.c.Zone)
+		date := local.Format(time.DateOnly)
+		if local.Format("15:04") < b.c.NightlyTime || date <= b.state.LastNightlyDate {
+			return b.progress, 204, nil
+		}
+		nightlyDate, b.state.LastNightlyDate = date, date
+		event = "Nightly backup accepted for " + date
+	}
+	b.state.NightlyDate = nightlyDate
 	b.state.StartedAt = &now
 	b.state.Status = "started"
 	b.state.Phase = "checking"
 	b.state.LastError = ""
-	b.state.Details = BackupDetails{Message: "Checking the server, world folders and storage before announcing a restart.", UpdatedAt: &now, PhaseStartedAt: &now, ServerState: "unknown", PanelStatus: "not_started", Events: []BackupEvent{{At: now, Message: "Manual backup accepted."}}}
-	// The accepted work is durable before responding; a restart marks it interrupted
-	// instead of silently restarting a potentially announced shutdown countdown.
+	b.state.Details = BackupDetails{Message: phaseMessages["checking"], UpdatedAt: &now, PhaseStartedAt: &now, ServerState: "unknown", PanelStatus: "not_started", Events: []BackupEvent{{At: now, Message: event}}}
 	if err := saveBackupState(b.c, b.state); err != nil {
+		b.state = previous
 		return b.progress, 503, err
 	}
 	b.progress = BackupProgress{BackupDetails: b.state.Details, Configured: true, Running: true, Phase: "checking", StartedAt: &now, LastSuccess: b.state.LastSuccess}
 	b.busy = true
-	b.queue <- immediate
-	log.Printf("[INFO] Manual world backup accepted (immediate=%t)", immediate)
+	b.queue <- struct{}{}
+	log.Printf("[INFO] World backup accepted (nightly=%t)", nightly)
 	return b.progress, 202, nil
 }
 
@@ -161,8 +173,8 @@ func (b *Backup) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case immediate := <-b.queue:
-			err := b.runBackup(ctx, immediate)
+		case <-b.queue:
+			err := b.runBackup(ctx)
 			if err != nil {
 				b.recordFailure(err)
 			}
@@ -185,6 +197,11 @@ func (b *Backup) Run(ctx context.Context) {
 			if needed {
 				b.maintain(ctx)
 			}
+			if b.c.Enabled && b.c.NightlyTime != "" {
+				if _, status, err := b.Start(true); err != nil && status != 409 {
+					log.Printf("[ERROR] Schedule nightly backup: %s", b.errorDetails(err))
+				}
+			}
 			reset()
 		}
 	}
@@ -201,10 +218,8 @@ func (b *Backup) updateDetails(change func(*BackupDetails)) {
 
 var phaseMessages = map[string]string{
 	"checking":        "Checking the server, world folders and R2 storage.",
-	"announcing":      "Sending restart warnings to Minecraft and Discord.",
-	"stopping":        "Requesting a clean shutdown and waiting for Minecraft to stop.",
-	"starting_backup": "Minecraft is stopped. Asking the Panel to start the world backup.",
-	"restarting":      "Starting Minecraft now; the Panel backup can continue in the background.",
+	"starting_backup": "Asking the Panel to start the world backup.",
+	"restarting":      "Recovering Minecraft from a previous shutdown.",
 	"waiting_backup":  "Waiting for the Panel backup to finish. Its status is checked once per minute.",
 	"downloading":     "Downloading the completed Panel archive and preparing the world ZIP.",
 	"uploading":       "Uploading the ZIP to R2. The existing download remains available until upload finishes.",
@@ -374,9 +389,6 @@ func (b *Backup) advance(ctx context.Context) error {
 			if details.CompletedAt == nil {
 				b.clearRetry()
 				b.updateDetails(func(d *BackupDetails) { d.PanelStatus = "in_progress" })
-				if _, err := b.observePower(ctx); err != nil {
-					return err
-				}
 				return b.phase("waiting_backup")
 			}
 			if !details.Successful {
@@ -394,19 +406,6 @@ func (b *Backup) advance(ctx context.Context) error {
 			if err := saveBackupState(b.c, b.state); err != nil {
 				return err
 			}
-		}
-		current, err := b.observePower(ctx)
-		if err != nil {
-			return err
-		}
-		if current != "running" {
-			if err := b.phase("waiting_backup"); err != nil {
-				return err
-			}
-			b.updateDetails(func(d *BackupDetails) {
-				d.Message = "The Panel backup is complete. Waiting for Minecraft to be running before preparing the download."
-			})
-			return nil
 		}
 		if err := b.publishBackup(ctx); err != nil {
 			return err
@@ -447,21 +446,6 @@ func removeIfPresent(file string) error {
 		return nil
 	}
 	return err
-}
-
-func (b *Backup) waitPower(ctx context.Context, target string) error {
-	for {
-		current, err := b.observePower(ctx)
-		if err != nil {
-			return fmt.Errorf("wait for server %s: %w", target, err)
-		}
-		if current == target {
-			return nil
-		}
-		if err = b.wait(ctx, 20*time.Second); err != nil {
-			return fmt.Errorf("wait for server %s (last state %s): %w", target, current, err)
-		}
-	}
 }
 
 // Keep Panel status visible during a slow startup without delaying the start
@@ -702,89 +686,17 @@ func (b *Backup) preflight(ctx context.Context) (string, error) {
 	return ignored, nil
 }
 
-func (b *Backup) announce(ctx context.Context, immediate bool) error {
-	shutdown := b.now().Add(15 * time.Minute)
-	if !immediate {
-		b.updateDetails(func(d *BackupDetails) { d.RestartAt = &shutdown })
+func (b *Backup) runBackup(ctx context.Context) error {
+	ignored, err := b.preflight(ctx)
+	if err != nil {
+		return err
 	}
-	for i, warning := range []struct {
-		remaining          time.Duration
-		minecraft, discord string
-	}{
-		// Paper rejects legacy section-sign color codes in console input.
-		{15 * time.Minute, "⚠ Restart in 15 minutes!", "The server will restart in 15 minutes!"},
-		{5 * time.Minute, "⚠ Restart in 5 minutes!", "The server will restart in 5 minutes!"},
-		{0, "⚠ Server Restarting!", "The server is now restarting!"},
-	} {
-		if immediate && warning.remaining > 0 {
-			continue
-		}
-		if i > 0 && !immediate {
-			if err := b.wait(ctx, max(time.Duration(0), shutdown.Add(-warning.remaining).Sub(b.now()))); err != nil {
-				return err
-			}
-		}
-		current, err := b.observePower(ctx)
-		if err != nil {
-			return err
-		}
-		if current != "running" {
-			return errors.New("server stopped during restart announcement; backup skipped")
-		}
-		for _, command := range []string{"say " + warning.minecraft, "discordsrv broadcast :warning: **" + warning.discord + "** :warning:"} {
-			if err = b.panel.request(ctx, "/command", "POST", map[string]string{"command": command}, nil); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// Only the clean stop and Panel acceptance are inside the restart window.
-// A Panel acceptance is not a filesystem snapshot: archiving can overlap live saves.
-func (b *Backup) capture(parent context.Context, ignored string) (err error) {
-	budget := min(b.c.OfflineTimeout, 5*time.Minute)
-	deadline := time.Now().Add(budget)
-	ctx, cancel := context.WithTimeout(parent, budget*3/5)
-	defer cancel()
-	step := "persist stop intent"
 	id := make([]byte, 16)
 	if _, err = rand.Read(id); err != nil {
 		return err
 	}
 	id[6], id[8] = (id[6]&0x0f)|0x40, (id[8]&0x3f)|0x80
-	b.state.RestartNeeded = true
 	b.state.BackupName = fmt.Sprintf("world-download-%x-%x-%x-%x-%x", id[0:4], id[4:6], id[6:8], id[8:10], id[10:16])
-	b.state.Status = "starting_backup"
-	now := b.now().UTC()
-	b.updateDetails(func(d *BackupDetails) { d.OfflineStartedAt = &now; d.ServerOnlineAt = nil; d.RestartAt = nil })
-	if err = saveBackupState(b.c, b.state); err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("backup kickoff: %s: %w", step, err)
-		}
-		phaseErr := b.phase("restarting")
-		recovery, stop := context.WithDeadline(context.Background(), deadline)
-		defer stop()
-		recoveryErr := b.recoverServer(recovery)
-		if recoveryErr != nil && recovery.Err() != nil {
-			recoveryErr = fmt.Errorf("Minecraft did not reach running within the %s restart target; recovery and the accepted backup will be checked again: %w", budget, recoveryErr)
-		}
-		err = errors.Join(err, phaseErr, recoveryErr)
-	}()
-	if err = b.phase("stopping"); err != nil {
-		return err
-	}
-	step = "request server stop"
-	if err = b.panel.request(ctx, "/power", "POST", map[string]string{"signal": "stop"}, nil); err != nil {
-		return err
-	}
-	step = "wait for server offline"
-	if err = b.waitPower(ctx, "offline"); err != nil {
-		return err
-	}
 	if err = b.phase("starting_backup"); err != nil {
 		return err
 	}
@@ -797,7 +709,6 @@ func (b *Backup) capture(parent context.Context, ignored string) (err error) {
 	var created struct {
 		Attributes panelBackup `json:"attributes"`
 	}
-	step = "request Panel backup"
 	if err = b.panel.request(ctx, "/backups", "POST", map[string]string{"name": b.state.BackupName, "ignored": ignored}, &created); err != nil {
 		return err
 	}
@@ -809,22 +720,7 @@ func (b *Backup) capture(parent context.Context, ignored string) (err error) {
 	if err = saveBackupState(b.c, b.state); err != nil {
 		return err
 	}
-	log.Print("[INFO] Panel accepted world backup; restarting Minecraft without waiting for archive completion")
 	return nil
-}
-
-func (b *Backup) runBackup(ctx context.Context, immediate bool) error {
-	ignored, err := b.preflight(ctx)
-	if err != nil {
-		return err
-	}
-	if err = b.phase("announcing"); err != nil {
-		return err
-	}
-	if err = b.announce(ctx, immediate); err != nil {
-		return err
-	}
-	return b.capture(ctx, ignored)
 }
 
 type backupTransferReader struct {
@@ -889,7 +785,7 @@ func (b *Backup) publishBackup(ctx context.Context) (err error) {
 	if err = b.phase("uploading"); err != nil {
 		return err
 	}
-	if err = b.store.upload(publish, zipPath, func(done, total int64) {
+	if err = b.store.upload(publish, zipPath, b.state.NightlyDate, func(done, total int64) {
 		b.updateDetails(func(d *BackupDetails) { d.TransferredBytes = done; d.TotalBytes = total })
 	}); err != nil {
 		return err

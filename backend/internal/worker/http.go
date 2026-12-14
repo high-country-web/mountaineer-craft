@@ -25,7 +25,7 @@ func Handler(token string, b *Backup, s *StorageScanner) http.Handler {
 			jsonResponse(w, 400, map[string]string{"error": "invalid_backup_mode"})
 			return
 		}
-		progress, status, err := b.Start(immediate == "true")
+		progress, status, err := b.Start(false)
 		if err != nil {
 			if status == 503 {
 				log.Printf("[ERROR] Accept backup: %s", b.errorDetails(err))

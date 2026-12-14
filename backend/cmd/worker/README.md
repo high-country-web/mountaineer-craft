@@ -15,8 +15,8 @@ overlap. Keep the volume on redeploys.
 Run locally from `backend` with `go run ./cmd/worker`. It loads the local `.env`.
 The worker needs `PTERODACTYL_PANEL_URL`, `PTERODACTYL_MINECRAFT_SERVER_ID` and
 `PTERODACTYL_CLIENT_API_KEY` for storage scans. Backups also require
-`WORLD_BACKUP_ENABLED=true`, `WORLD_BACKUP_FOLDERS`, the optional byte/offline
-limits, and the R2 writer credentials described in
+`WORLD_BACKUP_ENABLED=true`, `WORLD_BACKUP_FOLDERS`, the optional byte
+limit, and the R2 writer credentials described in
 [world downloads](../../../deploy/WORLD-DOWNLOADS.md). Storage scans remain
 available when backups are disabled.
 
@@ -31,20 +31,12 @@ Internal endpoints require `Authorization: Bearer <control token>` except for
 | `POST /storage/scan` | Start a bounded scan, return 202; running scans and five-minute cooldown return 409                    |
 | `GET /health`        | Worker HTTP liveness; upstream failures are reported separately through task status                    |
 
-Backups default to the existing 15-minute announcements. Administrators can choose
-**Restart and back up now** (forwarded as `POST /world-backup?immediate=true`) to
-skip the countdown and send only the immediate Minecraft and Discord restart
-announcements. This disconnects players immediately and uses the same clean
-shutdown, world filtering, early restart, background archiving, and atomic R2
-multipart replacement. It cannot bypass an active backup or pending recovery.
-Deploy the frontend, backend, and worker together for this option.
-The timer checks accepted Panel backups every minute, resumes publication, retries
-recovery and cleans up. Once the Panel accepts a backup, Minecraft is restarted
-without waiting for the archive to finish. Accepted backups resume after worker
-restarts; they never automatically repeat an announced shutdown. The five-minute
-setting is a restart target, not an archive timeout. Archiving after restart is a
-live copy and can include later saves; consistent point-in-time capture requires
-a host-level snapshot or staging copy. Errors and timestamps persist in
+Manual and nightly backups run while Minecraft stays online. The worker polls
+accepted Panel backups every minute and resumes publication after interruptions.
+Live archives can include changes made during capture. Nightly runs default to
+02:00 Eastern and retain one calendar month of dated R2 copies. Set
+`WORLD_BACKUP_TIME=off` for manual backups only. See the linked deployment guide.
+Errors and timestamps persist in
 `world-backup/state.json` and are visible to administrators. Credentials and
 signed URLs are redacted. The worker uses no Discord bot token.
 
@@ -54,9 +46,7 @@ five-minute cooldown. Results and cooldown persist in `storage.json`. An
 interrupted scan becomes partial on restart and can be restarted manually.
 No scan starts automatically. Scan failures appear in worker logs and the report.
 
-On SIGTERM, new HTTP requests stop, scans are canceled, and any capture attempts
-restart recovery with a separate five-minute deadline before exit. Compose sets
-`stop_grace_period: 6m`; forced termination retains recovery intent for startup.
+On SIGTERM the worker cancels scans and preserves backup state for recovery.
 Do not delete state to clear an error. First confirm Minecraft is running and
 inspect worker logs: `docker compose -f compose.production.yaml logs worker`.
 

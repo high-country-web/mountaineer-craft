@@ -82,7 +82,7 @@ func newWorldDownloads() *worldDownloads {
 }
 
 func (w *worldDownloads) validKey(key string) bool {
-	return strings.HasPrefix(key, w.prefix) && len(key) > len(w.prefix) && len(key) <= 1024 && strings.HasSuffix(strings.ToLower(key), ".zip") && !strings.ContainsAny(key, "\r\n\\") && path.Clean(key) == key && !strings.HasPrefix(key, "/") && !strings.HasPrefix(key, "../")
+	return !strings.HasPrefix(key, w.prefix+"mountaineer-nightly/") && strings.HasPrefix(key, w.prefix) && len(key) > len(w.prefix) && len(key) <= 1024 && strings.HasSuffix(strings.ToLower(key), ".zip") && !strings.ContainsAny(key, "\r\n\\") && path.Clean(key) == key && !strings.HasPrefix(key, "/") && !strings.HasPrefix(key, "../")
 }
 
 // Entitlements are checked independently of the UI on every library request.

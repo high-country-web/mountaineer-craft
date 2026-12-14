@@ -3,8 +3,8 @@ import { Box, Button, Flex, Grid, Heading, Text } from "@chakra-ui/react";
 import { backupPhases, isAdminWorldBackup, type AdminWorldBackup } from "@/lib/admin-world-backup";
 
 const steps = [
-  "Checks & countdown",
-  "Short restart",
+  "Preflight checks",
+  "Request backup",
   "Panel backup",
   "Prepare ZIP",
   "Publish download",
@@ -79,17 +79,6 @@ export function AdminWorldBackupStatus({ data }: { data: AdminWorldBackup }) {
       data.phase_started_at ? duration(data.phase_started_at) : "—",
       data.phase_started_at ? `Since ${timeLabel(data.phase_started_at)}` : undefined,
     ],
-    [
-      "Restart window",
-      data.offline_started_at
-        ? duration(data.offline_started_at, data.server_online_at)
-        : "Not started",
-      data.server_online_at
-        ? "Minecraft returned to running"
-        : data.offline_started_at
-          ? "Includes stopping and startup"
-          : undefined,
-    ],
     ["Latest published copy", timeLabel(data.last_success), undefined],
   ];
   return (
@@ -121,11 +110,6 @@ export function AdminWorldBackupStatus({ data }: { data: AdminWorldBackup }) {
         {data.started_at && (
           <Text fontSize="12px" color="#999999" mt={2}>
             Attempt started {timeLabel(data.started_at)}
-          </Text>
-        )}
-        {data.restart_at && data.phase === "announcing" && (
-          <Text color="#ffcc00" mt={2} fontSize="14px">
-            Restart planned for {timeLabel(data.restart_at)}
           </Text>
         )}
       </Box>
@@ -251,7 +235,7 @@ export function AdminWorldBackupStatus({ data }: { data: AdminWorldBackup }) {
       {data.phase === "waiting_backup" && data.panel_status !== "completed" && (
         <Text px={{ base: 4, md: 5 }} pb={4} color="#999999" fontSize="12px">
           The Panel does not provide an archive completion percentage. The worker checks once per
-          minute without stopping Minecraft again.
+          minute.
         </Text>
       )}
       {!!data.events?.length && (
@@ -317,11 +301,11 @@ export default function AdminWorldBackupCard() {
     };
   }, [load]);
 
-  async function start(immediate = false) {
+  async function start() {
     setBusy(true);
     setConfirming(false);
     try {
-      const response = await fetch(`/api/admin/world-backup${immediate ? "?immediate=true" : ""}`, {
+      const response = await fetch("/api/admin/world-backup", {
         method: "POST",
         signal: AbortSignal.timeout(20000),
       });
@@ -364,16 +348,14 @@ export default function AdminWorldBackupCard() {
         World downloads
       </Heading>
       <Text color="#bbbbbb" lineHeight="1.8" mb={3}>
-        Start a backup with a 15-minute countdown or restart now. Minecraft stops cleanly, the Panel
-        accepts the world backup, and Minecraft starts again right away. The worker checks the
-        background backup every minute, then prepares and publishes the ZIP. Five minutes is the
-        restart target; slow startup or Panel failures can take longer.
+        Minecraft stays online while the Panel backs up the world. The worker checks every minute,
+        then prepares the ZIP and uploads it to Cloudflare R2.
       </Text>
       <Box mb={5} p={3} bg="#ffcc0008" borderLeft="2px solid #ffcc0060">
         <Text fontSize="13px" color="#c9c0a1" lineHeight="1.7">
-          The Panel archives live world files after restart. Saves made during archiving can enter
+          The Panel archives live world files. Saves made during archiving can enter
           the backup. A filesystem snapshot is needed for a single point-in-time copy. Member
-          requests only notify you; backups start here.
+          requests only notify you.
         </Text>
       </Box>
       {data ? (
@@ -391,15 +373,11 @@ export default function AdminWorldBackupCard() {
       {confirming && !disabled ? (
         <Box mb={4}>
           <Text mb={3}>
-            Create a fresh world download with a 15-minute countdown, or restart now and disconnect
-            players immediately?
+            Replace the latest world download with a fresh backup?
           </Text>
           <Flex gap={3} wrap="wrap">
             <Button onClick={() => void start()} bg="#ffcc00" color="#111111">
-              Start countdown and backup
-            </Button>
-            <Button onClick={() => void start(true)} bg="#ffba93" color="#111111">
-              Restart and back up now
+              Start backup
             </Button>
             <Button onClick={() => setConfirming(false)} variant="outline" color="inherit">
               Cancel
