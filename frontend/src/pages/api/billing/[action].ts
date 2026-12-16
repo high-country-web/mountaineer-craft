@@ -70,6 +70,13 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
             : "access_required",
         });
       const safeErrors = [
+        "purchase_lookup_unavailable",
+        "checkout_limit_unavailable",
+        "customer_unavailable",
+        "checkout_save_failed",
+        "price_configuration_invalid",
+        "price_lookup_failed",
+        "checkout_unavailable",
         "invalid_checkout",
         "downloads_coming_soon",
         "already_unlocked",

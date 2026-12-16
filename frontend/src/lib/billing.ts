@@ -33,6 +33,13 @@ export function isBillingAccount(value: unknown): value is BillingAccount {
 }
 
 export const billingMessages: Record<string, string> = {
+  purchase_lookup_unavailable: "We couldn’t check your existing download access. Please try again later.",
+  checkout_limit_unavailable: "We couldn’t check the checkout cooldown. Please try again later.",
+  customer_unavailable: "We couldn’t prepare your Stripe customer account. Please contact support.",
+  checkout_save_failed: "We couldn’t save your checkout. Please contact support.",
+  price_configuration_invalid: "The price is unavailable. Please contact support.",
+  price_lookup_failed: "We couldn’t retrieve the price from Stripe. Please try again later.",
+  checkout_unavailable: "We couldn’t open Stripe Checkout. Please try again later.",
   sandbox_admin_required: "Payments are coming soon. Test checkout is limited to administrators.",
   billing_not_configured: "Payments are still being set up. Please check back soon.",
   invalid_checkout: "Enter a donation between $1 and $1,000, using up to two decimal places.",

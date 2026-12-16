@@ -161,6 +161,7 @@ func (b *billingService) customer(ctx context.Context, user string) (string, err
 		ID string `json:"id"`
 	}
 	if err = b.stripeRequest(ctx, "POST", "/customers", url.Values{"metadata[discord_id]": {user}, "metadata[application]": {"mountaineer-craft"}}, b.namespace+"customer:"+user, &customer); err != nil {
+		log.Printf("[ERROR] Stripe customer creation: %v", err)
 		return "", err
 	}
 	if !strings.HasPrefix(customer.ID, "cus_") {
@@ -170,6 +171,41 @@ func (b *billingService) customer(ctx context.Context, user string) (string, err
 		return "", err
 	}
 	return b.store.get(ctx, key)
+}
+
+// Preserve the customer's chosen billing email. Prefill is optional, so a
+// failed lookup leaves email collection to Stripe Checkout.
+func (b *billingService) prefillEmail(ctx context.Context, session discordSession, customerID string) {
+	if session.User.Email == nil || *session.User.Email == "" || !strings.HasPrefix(customerID, "cus_") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	path := "/customers/" + url.PathEscape(customerID)
+	var customer struct {
+		ID       string            `json:"id"`
+		Email    string            `json:"email"`
+		Metadata map[string]string `json:"metadata"`
+	}
+	if err := b.stripeRequest(ctx, "GET", path, nil, "", &customer); err != nil {
+		log.Printf("[WARN] Stripe email lookup skipped: %v", err)
+		return
+	}
+	if customer.ID != customerID || customer.Email != "" || customer.Metadata["discord_id"] != session.User.ID || customer.Metadata["application"] != "mountaineer-craft" {
+		return
+	}
+	// Recheck Discord before saving a potentially stale session address in Stripe.
+	var profile struct {
+		ID       string `json:"id"`
+		Email    string `json:"email"`
+		Verified bool   `json:"verified"`
+	}
+	if err := discordGet(ctx, session.AccessToken, "/users/@me", &profile); err != nil || profile.ID != session.User.ID || !profile.Verified || profile.Email != *session.User.Email {
+		return
+	}
+	if err := b.stripeRequest(ctx, "POST", path, url.Values{"email": {profile.Email}}, "", &struct{}{}); err != nil {
+		log.Printf("[WARN] Stripe email prefill skipped: %v", err)
+	}
 }
 
 func checkoutURL(raw, host string) bool {
@@ -202,13 +238,14 @@ func (b *billingService) checkout(c *gin.Context) {
 		c.JSON(409, gin.H{"error": "downloads_coming_soon"})
 		return
 	}
-	user := c.MustGet("discord_session").(discordSession).User.ID
+	login := c.MustGet("discord_session").(discordSession)
+	user := login.User.ID
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 35*time.Second)
 	defer cancel()
 	if input.Kind == "downloads" {
 		unlocked, err := b.store.unlocked(ctx, b.namespace+"downloads:"+user)
 		if err != nil {
-			c.JSON(503, gin.H{"error": "billing_unavailable"})
+			c.JSON(503, gin.H{"error": "purchase_lookup_unavailable"})
 			return
 		}
 		if unlocked {
@@ -218,7 +255,7 @@ func (b *billingService) checkout(c *gin.Context) {
 	}
 	allowed, err := b.store.once(ctx, b.namespace+"checkout-limit:"+user, "1", 5*time.Second)
 	if err != nil {
-		c.JSON(503, gin.H{"error": "billing_unavailable"})
+		c.JSON(503, gin.H{"error": "checkout_limit_unavailable"})
 		return
 	}
 	if !allowed {
@@ -239,7 +276,12 @@ func (b *billingService) checkout(c *gin.Context) {
 		Type     string `json:"type"`
 		Live     bool   `json:"livemode"`
 	}
-	if err = b.stripeRequest(ctx, "GET", "/prices/"+priceID, nil, "", &price); err != nil || price.ID != priceID || !price.Active || price.Currency != "usd" || price.Live != b.live || price.Type != "one_time" || !strings.HasPrefix(price.Product, "prod_") {
+	if err = b.stripeRequest(ctx, "GET", "/prices/"+priceID, nil, "", &price); err != nil {
+		log.Printf("[ERROR] Stripe price lookup: %v", err)
+		c.JSON(503, gin.H{"error": "price_lookup_failed"})
+		return
+	}
+	if price.ID != priceID || !price.Active || price.Currency != "usd" || price.Live != b.live || price.Type != "one_time" || !strings.HasPrefix(price.Product, "prod_") {
 		c.JSON(503, gin.H{"error": "price_configuration_invalid"})
 		return
 	}
@@ -256,9 +298,10 @@ func (b *billingService) checkout(c *gin.Context) {
 	}
 	customer, err := b.customer(ctx, user)
 	if err != nil {
-		c.JSON(503, gin.H{"error": "billing_unavailable"})
+		c.JSON(503, gin.H{"error": "customer_unavailable"})
 		return
 	}
+	b.prefillEmail(ctx, login, customer)
 	record := billingRecord{User: user, Kind: input.Kind, Amount: input.Amount, Monthly: input.Monthly, Price: priceID}
 	form := url.Values{"mode": {"payment"}, "customer": {customer}, "client_reference_id": {user}, "metadata[application]": {"mountaineer-craft"}, "metadata[kind]": {input.Kind}, "success_url": {b.origin + "/support?checkout=success&session_id={CHECKOUT_SESSION_ID}"}, "cancel_url": {b.origin + "/support?checkout=cancelled"}, "line_items[0][quantity]": {"1"}, "allowed_payment_method_types[0]": {"card"}}
 	form.Set("adaptive_pricing[enabled]", "false")
@@ -288,7 +331,7 @@ func (b *billingService) checkout(c *gin.Context) {
 	}
 	data, _ := json.Marshal(record)
 	if b.store.put(ctx, b.namespace+"checkout:"+session.ID, string(data)) != nil {
-		c.JSON(503, gin.H{"error": "billing_unavailable"})
+		c.JSON(503, gin.H{"error": "checkout_save_failed"})
 		return
 	}
 	c.JSON(200, gin.H{"url": session.URL})

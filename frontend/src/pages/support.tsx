@@ -207,7 +207,8 @@ export default function SupportPage() {
         </Heading>
         <Text color="#bbbbbb" fontSize="16px" lineHeight="1.8" maxW="720px" mb={8}>
           Help keep Mountaineer Craft running, or take a piece of the adventure home. Your Discord
-          account keeps your purchases connected to you.
+          account keeps your purchases connected to you. If Stripe has no billing email on file,
+          we share your verified Discord email with Stripe to fill it in at checkout.
         </Text>
         {config?.sandbox && canUseBilling && (
           <Box {...panel} mb={5} borderColor="#ffcc0055">
