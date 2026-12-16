@@ -36,6 +36,7 @@ export const billingMessages: Record<string, string> = {
   sandbox_admin_required: "Payments are coming soon. Test checkout is limited to administrators.",
   billing_not_configured: "Payments are still being set up. Please check back soon.",
   invalid_checkout: "Enter a donation between $1 and $1,000, using up to two decimal places.",
+  downloads_unavailable: "World downloads are temporarily unavailable. Please try again later.",
   downloads_coming_soon: "World downloads are coming soon. Purchases are not open yet.",
   already_unlocked: "Your account already has download access.",
   checkout_rate_limited: "Please wait a few seconds before trying checkout again.",

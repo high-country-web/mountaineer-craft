@@ -51,8 +51,10 @@ placeholders. Values are runtime settings, not Docker build arguments.
   `STRIPE_WEBHOOK_SECRET`, `STRIPE_DOWNLOAD_PRICE_ID`, `STRIPE_DONATION_PRICE_ID`,
   and `WEBSITE_URL`. Keys stay on the backend. Configure the webhook at
   `https://api.mountaineercraft.net/billing/webhook` and enable Stripe's Customer
-  portal; see the backend README for events and setup. Live download purchases
-  remain blocked until Cloudflare ZIP delivery is verified. See
+  portal; see the backend README for events and setup. After verifying ZIP delivery,
+  set `WORLD_DOWNLOADS_LIVE_ENABLED=true` and redeploy the backend. Confirm
+  `/billing/config` reports `sandbox: false` and `downloads_checkout_enabled: true`.
+  Set the flag to false and redeploy to pause new purchases. See
   [manual world downloads](WORLD-DOWNLOADS.md) for worker setup, world folder
   selection, private R2 uploads and activation.
 - The Plan user must allow `/v1/player`, `/v1/playersTable`,

@@ -195,8 +195,8 @@ keeps a one-minute reservation to discourage immediate duplicate sends.
 the website POST proxy also requires a matching Origin. These routes are separate
 from billing and never invoke the worker's backup-start endpoint.
 
-The existing live Stripe download checkout block remains in place until delivery
-has been verified in production. Purchased/test access is checked again on each
+After verifying production delivery, set `WORLD_DOWNLOADS_LIVE_ENABLED=true`
+and redeploy. Live checkout checks for a published ZIP before opening Stripe. Purchased/test access is checked again on each
 download request. The backend issues a 15-minute signed GET URL and the browser
 downloads directly from R2. Signed URLs are reusable by anyone who holds them
 until expiry. Replacing the object updates what its stable key points to.

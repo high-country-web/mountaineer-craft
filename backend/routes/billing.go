@@ -30,7 +30,8 @@ type billingStore interface {
 
 type billingService struct {
 	key, webhookSecret, downloadPrice, donationPrice, origin, namespace string
-	live                                                                bool
+	live, liveDownloads                                                 bool
+	worlds                                                              *worldDownloads
 	configErr                                                           error
 	endpoint                                                            string
 	http                                                                *http.Client
@@ -39,6 +40,8 @@ type billingService struct {
 
 func newBillingService() *billingService {
 	b := &billingService{
+		worlds:        newWorldDownloads(),
+		liveDownloads: strings.EqualFold(strings.TrimSpace(os.Getenv("WORLD_DOWNLOADS_LIVE_ENABLED")), "true"),
 		key:           strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY")),
 		webhookSecret: strings.TrimSpace(os.Getenv("STRIPE_WEBHOOK_SECRET")),
 		downloadPrice: strings.TrimSpace(os.Getenv("STRIPE_DOWNLOAD_PRICE_ID")),
@@ -174,6 +177,10 @@ func checkoutURL(raw, host string) bool {
 	return err == nil && u.Scheme == "https" && u.Host == host && u.User == nil
 }
 
+func (b *billingService) downloadsCheckoutEnabled() bool {
+	return b.configErr == nil && (!b.live || (b.liveDownloads && b.worlds != nil))
+}
+
 func (b *billingService) checkout(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	if b.configErr != nil {
@@ -191,8 +198,7 @@ func (b *billingService) checkout(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "invalid_checkout"})
 		return
 	}
-	// World files are not connected yet: never accept a real purchase for them.
-	if input.Kind == "downloads" && b.live {
+	if input.Kind == "downloads" && !b.downloadsCheckoutEnabled() {
 		c.JSON(409, gin.H{"error": "downloads_coming_soon"})
 		return
 	}
@@ -240,6 +246,13 @@ func (b *billingService) checkout(c *gin.Context) {
 	if input.Kind == "downloads" && (price.Amount == nil || *price.Amount != 500) {
 		c.JSON(503, gin.H{"error": "price_configuration_invalid"})
 		return
+	}
+	if input.Kind == "downloads" && b.live {
+		archives, err := b.worlds.listArchives(ctx)
+		if err != nil || len(archives) == 0 {
+			c.JSON(503, gin.H{"error": "downloads_unavailable"})
+			return
+		}
 	}
 	customer, err := b.customer(ctx, user)
 	if err != nil {
@@ -465,11 +478,11 @@ func (b *billingService) restrictSandbox() gin.HandlerFunc {
 
 func billingRoutes(parent *gin.Engine) {
 	b := newBillingService()
-	worlds := newWorldDownloads()
+	worlds := b.worlds
 	parent.POST("/billing/webhook", b.webhookHandler)
 	parent.GET("/billing/config", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
-		c.JSON(200, gin.H{"configured": b.configErr == nil, "sandbox": !b.live, "downloads_ready": false, "downloads_checkout_enabled": b.configErr == nil && !b.live})
+		c.JSON(200, gin.H{"configured": b.configErr == nil, "sandbox": !b.live, "downloads_ready": worlds != nil, "downloads_checkout_enabled": b.downloadsCheckoutEnabled()})
 	})
 	member := parent.Group("/billing", RequireSession(), RequireDiscordMember(), b.restrictSandbox())
 	member.POST("/checkout", b.checkout)

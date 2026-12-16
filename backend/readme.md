@@ -179,9 +179,11 @@ downloaded directly from R2 rather than streamed through the website backend.
 Missing R2 configuration shows a saved-access empty state; an R2 error shows a
 retry state. See [Cloudflare's Go SDK example](https://developers.cloudflare.com/r2/examples/aws/aws-sdk-go/).
 
-Sandbox download checkout remains available to administrators. **Live download
-checkout remains blocked in the backend** until delivery is verified and explicitly enabled for launch;
-real donations can be enabled independently. No real payment was made during development.
+Sandbox download checkout remains available to administrators. Set
+`WORLD_DOWNLOADS_LIVE_ENABLED=true` after verifying production ZIP delivery.
+Live checkout requires configured R2 and a successful listing with a published ZIP.
+Disabling the flag stops new download checkouts. Existing Stripe sessions, purchased
+access, webhooks and donations remain independent.
 
 ## Admin storage overview
 

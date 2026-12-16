@@ -284,9 +284,13 @@ export default function SupportPage() {
                 {busy === "downloads"
                   ? "Opening checkout…"
                   : paymentsReady && config?.downloads_checkout_enabled
-                    ? user
-                      ? "Test $5 download checkout"
-                      : "Sign in to test checkout"
+                    ? config.sandbox
+                      ? user
+                        ? "Test $5 download checkout"
+                        : "Sign in to test checkout"
+                      : user
+                        ? "Unlock downloads for $5"
+                        : "Sign in to buy downloads"
                     : "Downloads coming soon"}
               </Button>
             )}

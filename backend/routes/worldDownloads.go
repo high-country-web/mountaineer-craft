@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"errors"
 	"mime"
 	"net/http"
 	"os"
@@ -106,31 +107,17 @@ func (b *billingService) requireDownloadPurchase() gin.HandlerFunc {
 }
 
 func (w *worldDownloads) library(c *gin.Context, sandbox bool) {
-	archives := []worldArchive{}
+
 	if w == nil {
-		c.JSON(200, gin.H{"configured": false, "sandbox": sandbox, "archives": archives})
+		c.JSON(200, gin.H{"configured": false, "sandbox": sandbox, "archives": []worldArchive{}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 25*time.Second)
 	defer cancel()
-	pages := s3.NewListObjectsV2Paginator(w.client, &s3.ListObjectsV2Input{Bucket: aws.String(w.bucket), Prefix: aws.String(w.prefix)})
-	for count := 0; pages.HasMorePages(); count++ {
-		// Keep a request bounded; never return an incomplete library as complete.
-		if count >= 10 {
-			c.JSON(503, gin.H{"error": "downloads_unavailable"})
-			return
-		}
-		page, err := pages.NextPage(ctx)
-		if err != nil {
-			c.JSON(503, gin.H{"error": "downloads_unavailable"})
-			return
-		}
-		for _, object := range page.Contents {
-			if object.Key == nil || !w.validKey(*object.Key) || object.Size == nil || *object.Size <= 0 || object.LastModified == nil {
-				continue
-			}
-			archives = append(archives, worldArchive{Key: *object.Key, Filename: path.Base(*object.Key), SizeBytes: *object.Size, UpdatedAt: object.LastModified.UTC()})
-		}
+	archives, err := w.listArchives(ctx)
+	if err != nil {
+		c.JSON(503, gin.H{"error": "downloads_unavailable"})
+		return
 	}
 	sort.Slice(archives, func(i, j int) bool {
 		if archives[i].UpdatedAt.Equal(archives[j].UpdatedAt) {
@@ -139,4 +126,26 @@ func (w *worldDownloads) library(c *gin.Context, sandbox bool) {
 		return archives[i].UpdatedAt.After(archives[j].UpdatedAt)
 	})
 	c.JSON(200, gin.H{"configured": true, "sandbox": sandbox, "archives": archives})
+}
+
+func (w *worldDownloads) listArchives(ctx context.Context) ([]worldArchive, error) {
+	archives := []worldArchive{}
+	pages := s3.NewListObjectsV2Paginator(w.client, &s3.ListObjectsV2Input{Bucket: aws.String(w.bucket), Prefix: aws.String(w.prefix)})
+	for count := 0; pages.HasMorePages(); count++ {
+		// Keep a request bounded; never return an incomplete library as complete.
+		if count >= 10 {
+			return nil, errors.New("world library exceeds page limit")
+		}
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, object := range page.Contents {
+			if object.Key == nil || !w.validKey(*object.Key) || object.Size == nil || *object.Size <= 0 || object.LastModified == nil {
+				continue
+			}
+			archives = append(archives, worldArchive{Key: *object.Key, Filename: path.Base(*object.Key), SizeBytes: *object.Size, UpdatedAt: object.LastModified.UTC()})
+		}
+	}
+	return archives, nil
 }
