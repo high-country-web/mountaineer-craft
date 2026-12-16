@@ -29,6 +29,8 @@ type billingStore interface {
 }
 
 type billingService struct {
+	stylePrice                                                          string
+	styleLinks                                                          *minecraftAccounts
 	key, webhookSecret, downloadPrice, donationPrice, origin, namespace string
 	live, liveDownloads                                                 bool
 	worlds                                                              *worldDownloads
@@ -40,6 +42,8 @@ type billingService struct {
 
 func newBillingService() *billingService {
 	b := &billingService{
+		stylePrice:    strings.TrimSpace(os.Getenv("STRIPE_STYLE_PRICE_ID")),
+		styleLinks:    newMinecraftAccounts(),
 		worlds:        newWorldDownloads(),
 		liveDownloads: strings.EqualFold(strings.TrimSpace(os.Getenv("WORLD_DOWNLOADS_LIVE_ENABLED")), "true"),
 		key:           strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY")),
@@ -120,6 +124,7 @@ func safeStripeErrorField(value string) string {
 }
 
 type billingRecord struct {
+	Created int64  `json:"created,omitempty"`
 	User    string `json:"user"`
 	Kind    string `json:"kind"`
 	Amount  int64  `json:"amount"`
@@ -129,6 +134,7 @@ type billingRecord struct {
 }
 
 type billingSession struct {
+	Created       int64             `json:"created"`
 	ID            string            `json:"id"`
 	URL           string            `json:"url"`
 	Customer      string            `json:"customer"`
@@ -230,7 +236,7 @@ func (b *billingService) checkout(c *gin.Context) {
 		RequestID string `json:"request_id"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2048)
-	if c.ShouldBindJSON(&input) != nil || !checkoutRequestID.MatchString(input.RequestID) || (input.Kind != "downloads" && input.Kind != "donation") || (input.Kind == "downloads" && (input.Monthly || input.Amount != 0)) || (input.Kind == "donation" && (input.Amount < 100 || input.Amount > 100000)) {
+	if c.ShouldBindJSON(&input) != nil || !checkoutRequestID.MatchString(input.RequestID) || (input.Kind != "downloads" && input.Kind != "donation" && input.Kind != "style") || (input.Kind == "style" && (input.Monthly || input.Amount < 150 || input.Amount > 100000)) || (input.Kind == "downloads" && (input.Monthly || input.Amount != 0)) || (input.Kind == "donation" && (input.Amount < 100 || input.Amount > 100000)) {
 		c.JSON(400, gin.H{"error": "invalid_checkout"})
 		return
 	}
@@ -264,6 +270,27 @@ func (b *billingService) checkout(c *gin.Context) {
 		return
 	}
 	priceID := b.downloadPrice
+	if input.Kind == "style" {
+		if !b.stylesEnabled() {
+			c.JSON(503, gin.H{"error": "billing_not_configured"})
+			return
+		}
+		priceID = b.stylePrice
+		links, e := b.styleLinks.readLinks(ctx)
+		if e != nil || links[user] == "" {
+			c.JSON(409, gin.H{"error": "link_required"})
+			return
+		}
+		var available bool
+		if e = websiteDB.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM style_purchases WHERE scope=$1 AND owner_id=$2 AND remaining>0 AND NOT revoked)", b.namespace, user).Scan(&available); e != nil {
+			c.Status(503)
+			return
+		}
+		if available {
+			c.JSON(409, gin.H{"error": "selections_remaining"})
+			return
+		}
+	}
 	if input.Kind == "donation" {
 		priceID = b.donationPrice
 	}
@@ -346,7 +373,7 @@ func (b *billingService) record(ctx context.Context, id string) (*billingRecord,
 		return nil, err
 	}
 	var record billingRecord
-	if json.Unmarshal([]byte(data), &record) != nil || !discordAccountID.MatchString(record.User) || (record.Kind != "downloads" && record.Kind != "donation") {
+	if json.Unmarshal([]byte(data), &record) != nil || !discordAccountID.MatchString(record.User) || (record.Kind != "downloads" && record.Kind != "donation" && record.Kind != "style") {
 		return nil, errors.New("invalid billing record")
 	}
 	return &record, nil
@@ -376,6 +403,9 @@ func (b *billingService) fulfill(ctx context.Context, id string, record *billing
 	if record.Kind == "downloads" && (record.Amount != 500 || record.Monthly || session.Items.Data[0].Price.ID != record.Price) {
 		return "", errors.New("download price verification failed")
 	}
+	if record.Kind == "style" && (record.Monthly || record.Amount < 150 || record.Amount > 100000 || session.PaymentIntent == "") {
+		return "", errors.New("invalid style purchase")
+	}
 	if session.PaymentIntent != "" {
 		if err := b.store.put(ctx, b.namespace+"intent:"+session.PaymentIntent, id); err != nil {
 			return "", err
@@ -393,6 +423,9 @@ func (b *billingService) fulfill(ctx context.Context, id string, record *billing
 			return "", errors.New("paid charge unavailable")
 		}
 		if intent.Charge.Refunded || intent.Charge.Disputed {
+			if record.Kind == "style" {
+				return "reversed", b.stylePayment(ctx, id, record, false)
+			}
 			if record.Kind == "downloads" {
 				if err := b.store.grant(ctx, b.namespace+"downloads:"+record.User, id, false); err != nil {
 					return "", err
@@ -405,6 +438,9 @@ func (b *billingService) fulfill(ctx context.Context, id string, record *billing
 			return "", err
 		}
 		if reversed != "" {
+			if record.Kind == "style" {
+				return "reversed", b.stylePayment(ctx, id, record, false)
+			}
 			return "reversed", nil
 		}
 	}
@@ -416,6 +452,12 @@ func (b *billingService) fulfill(ctx context.Context, id string, record *billing
 			return "", err
 		}
 	}
+	if record.Kind == "style" {
+		if err := b.stylePayment(ctx, id, record, true); err != nil {
+			return "", err
+		}
+	}
+	record.Created = session.Created
 	record.Paid = true
 	data, _ := json.Marshal(record)
 	if err := b.store.put(ctx, b.namespace+"checkout:"+id, string(data)); err != nil {
@@ -443,6 +485,33 @@ func (b *billingService) webhookHandler(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 35*time.Second)
 	defer cancel()
 	switch string(event.Type) {
+	case "invoice.paid":
+		var invoice stripe.Invoice
+		if json.Unmarshal(event.Data.Raw, &invoice) != nil {
+			c.Status(400)
+			return
+		}
+		if invoice.BillingReason != "subscription_cycle" || invoice.Parent == nil || invoice.Parent.SubscriptionDetails == nil || invoice.Customer == nil || invoice.Currency != "usd" || invoice.AmountPaid <= 0 || invoice.ID == "" {
+			break
+		}
+		meta := invoice.Parent.SubscriptionDetails.Metadata
+		user := meta["discord_id"]
+		if meta["application"] != "mountaineer-craft" || !discordAccountID.MatchString(user) {
+			break
+		}
+		customer, e := b.store.get(ctx, b.namespace+"customer:"+user)
+		if e != nil {
+			c.Status(503)
+			return
+		}
+		if customer == "" || customer != invoice.Customer.ID {
+			break
+		}
+		renewal, _ := json.Marshal(billingRecord{Kind: "donation", User: user, Paid: true, Monthly: true, Created: event.Created, Amount: invoice.AmountPaid})
+		if b.store.put(ctx, b.namespace+"renewal:"+invoice.ID, string(renewal)) != nil {
+			c.Status(503)
+			return
+		}
 	case "checkout.session.completed", "checkout.session.async_payment_succeeded":
 		var session struct {
 			ID string `json:"id"`
@@ -492,6 +561,10 @@ func (b *billingService) webhookHandler(c *gin.Context) {
 				c.Status(503)
 				return
 			}
+			if record != nil && record.Kind == "style" && b.stylePayment(ctx, id, record, false) != nil {
+				c.Status(503)
+				return
+			}
 			if record != nil && record.Kind == "downloads" {
 				if b.store.grant(ctx, b.namespace+"downloads:"+record.User, id, false) != nil {
 					c.Status(503)
@@ -521,11 +594,12 @@ func (b *billingService) restrictSandbox() gin.HandlerFunc {
 
 func billingRoutes(parent *gin.Engine) {
 	b := newBillingService()
+	b.styleRoutes(parent)
 	worlds := b.worlds
 	parent.POST("/billing/webhook", b.webhookHandler)
 	parent.GET("/billing/config", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
-		c.JSON(200, gin.H{"configured": b.configErr == nil, "sandbox": !b.live, "downloads_ready": worlds != nil, "downloads_checkout_enabled": b.downloadsCheckoutEnabled()})
+		c.JSON(200, gin.H{"configured": b.configErr == nil, "sandbox": !b.live, "styles_enabled": b.stylesEnabled(), "downloads_ready": worlds != nil, "downloads_checkout_enabled": b.downloadsCheckoutEnabled()})
 	})
 	member := parent.Group("/billing", RequireSession(), RequireDiscordMember(), b.restrictSandbox())
 	member.POST("/checkout", b.checkout)

@@ -77,6 +77,8 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
         "price_configuration_invalid",
         "price_lookup_failed",
         "checkout_unavailable",
+        "link_required",
+        "selections_remaining",
         "invalid_checkout",
         "downloads_coming_soon",
         "already_unlocked",
@@ -129,7 +131,7 @@ export default async function billing(req: NextApiRequest, res: NextApiResponse)
       const status = data as { status: string; kind: string };
       if (
         ["paid", "pending", "expired", "reversed"].includes(status.status) &&
-        ["downloads", "donation"].includes(status.kind)
+        ["downloads", "donation", "style"].includes(status.kind)
       )
         return res.status(200).json({ status: status.status, kind: status.kind });
     }

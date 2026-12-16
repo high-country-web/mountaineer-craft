@@ -193,3 +193,5 @@ the backend is a static Go binary with CA certificates for external HTTPS APIs.
 References: [Yosef workflow](https://github.com/TheTeaCup/yosef/blob/main/.github/workflows/production.yml),
 [Coolify Compose](https://coolify.io/docs/applications/builds/docker-compose),
 [deployment webhooks](https://coolify.io/docs/core/automation/deploy-webhooks).
+
+See [Custom names and donation history](CUSTOM-NAMES.md) for optional name sales, past buyers and monthly renewal events.

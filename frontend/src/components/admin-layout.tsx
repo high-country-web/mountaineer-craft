@@ -8,6 +8,11 @@ import { useSession } from "@/components/auth-provider";
 export const adminLinks = [
   { href: "/admin", label: "Overview", description: "Current server health and resource usage." },
   {
+    href: "/admin/styles",
+    label: "Custom names",
+    description: "Review nickname, tag and color requests.",
+  },
+  {
     href: "/admin/users",
     label: "Users",
     description: "Browse website users and view their account details.",

@@ -30,6 +30,7 @@ export default function SupportPage() {
   const [config, setConfig] = useState<BillingConfig | null>(null);
   const [account, setAccount] = useState<BillingAccount | null>(null);
   const [amount, setAmount] = useState("5");
+  const [styleAmount, setStyleAmount] = useState("1.50");
   const [monthly, setMonthly] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -95,6 +96,10 @@ export default function SupportPage() {
             "We couldn’t verify this checkout yet. Refresh to try again; don’t pay again.",
           );
         if (data.status === "paid") {
+          if (data.kind === "style") {
+            await replaceRoute("/me#name-style");
+            return;
+          }
           if (data.kind === "downloads") {
             await replaceRoute("/me/downloads");
             return;
@@ -102,7 +107,7 @@ export default function SupportPage() {
           setReceipt("Payment verified. Thank you for supporting Mountaineer Craft!");
           void readAccount().catch(() => {});
         } else if (data.status === "reversed")
-          setReceipt("This payment was refunded or disputed. It does not grant download access.");
+          setReceipt("This payment was refunded or disputed. It does not grant purchase benefits.");
         else if (data.status === "expired")
           setReceipt("This checkout expired without a completed payment.");
         else if (attempt < 8) timer = setTimeout(() => void verify(attempt + 1), 3000);
@@ -125,7 +130,7 @@ export default function SupportPage() {
     };
   }, [routerReady, checkout, sessionID, userID, canUseBilling, readAccount, replaceRoute]);
 
-  async function openStripe(kind: "downloads" | "donation" | "portal") {
+  async function openStripe(kind: "downloads" | "donation" | "portal" | "style") {
     setError("");
     if (!canUseBilling) {
       setError("Payments are coming soon.");
@@ -136,6 +141,13 @@ export default function SupportPage() {
       return;
     }
     let cents = 0;
+    if (kind === "style") {
+      cents = Math.round(Number(styleAmount) * 100);
+      if (!/^\d+(\.\d{1,2})?$/.test(styleAmount) || cents < 150 || cents > 100000) {
+        setError("Enter $1.50 to $1,000 for your custom name.");
+        return;
+      }
+    }
     if (kind === "donation") {
       if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
         setError(billingMessages.invalid_checkout);
@@ -207,8 +219,8 @@ export default function SupportPage() {
         </Heading>
         <Text color="#bbbbbb" fontSize="16px" lineHeight="1.8" maxW="720px" mb={8}>
           Help keep Mountaineer Craft running, or take a piece of the adventure home. Your Discord
-          account keeps your purchases connected to you. If Stripe has no billing email on file,
-          we share your verified Discord email with Stripe to fill it in at checkout.
+          account keeps your purchases connected to you. If Stripe has no billing email on file, we
+          share your verified Discord email with Stripe to fill it in at checkout.
         </Text>
         {config?.sandbox && canUseBilling && (
           <Box {...panel} mb={5} borderColor="#ffcc0055">
@@ -370,6 +382,48 @@ export default function SupportPage() {
             </Button>
           </Box>
         </Grid>
+        {config?.styles_enabled && canUseBilling && (
+          <Box {...panel} mt={6} id="custom-name">
+            <Text color="#ffcc00" fontSize="14px">
+              CUSTOM NAMES · THREE SELECTIONS
+            </Text>
+            <Heading mt={3} mb={3}>
+              Choose your tag, nickname and color
+            </Heading>
+            <Text color="#bbb">
+              Pay $1.50 USD or more once. Each approved design counts as one selection, including
+              your first. Your last design stays when you run out. Buy again for three more. Link
+              Minecraft before checkout.
+            </Text>
+            <Text my={4}>
+              Staff review changes for Minecraft and your website profile. No rank or permissions
+              are included.
+            </Text>
+            <Flex gap={3} wrap="wrap" align="center">
+              <label htmlFor="style-price">Amount (USD)</label>
+              <Input
+                id="style-price"
+                w="120px"
+                inputMode="decimal"
+                value={styleAmount}
+                onChange={(e) => setStyleAmount(e.target.value)}
+              />
+              <Button
+                bg="#ffcc00"
+                color="#111"
+                disabled={!paymentsReady || !!busy || loading}
+                onClick={() => void openStripe("style")}
+              >
+                {busy === "style"
+                  ? "Opening checkout…"
+                  : user
+                    ? "Buy 3 selections"
+                    : "Sign in to buy"}
+              </Button>
+              <NextLink href="/me#name-style">Preview your name →</NextLink>
+            </Flex>
+          </Box>
+        )}
         <Flex wrap="wrap" gap={5} align="center" mt={7}>
           {canUseBilling && user && account?.has_customer && (
             <Button

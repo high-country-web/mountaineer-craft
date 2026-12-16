@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS website_migrations(version integer PRIMARY KEY, appli
 	if err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, styleSchema); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, "INSERT INTO website_migrations(version) VALUES(1) ON CONFLICT DO NOTHING")
 	if err != nil {
 		return err

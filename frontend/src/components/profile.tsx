@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { NameStyle, StyledName, type Style } from "./name-style";
+import { useState, type ReactNode } from "react";
 import Head from "next/head";
 import NextLink from "next/link";
 import MinecraftAccount from "@/components/minecraft-account";
@@ -91,6 +92,7 @@ export function ProfileLayout({ children }: { children: ReactNode }) {
 }
 
 export default function Profile({ user }: { user: ProfileUser }) {
+  const [style, setStyle] = useState<Style | null>(null);
   const details = [
     { label: "Discord username", value: user.username },
     { label: "Email address", value: user.email || "No email provided" },
@@ -138,7 +140,7 @@ export default function Profile({ user }: { user: ProfileUser }) {
               maxW="full"
               mb={3}
             >
-              {user.username}
+              <StyledName value={style} name={user.username} />
             </Heading>
             <Badge bg="#ffcc0010" color={gold} px={3} py={1} rounded="full" fontSize="12px">
               <FaDiscord />
@@ -168,6 +170,7 @@ export default function Profile({ user }: { user: ProfileUser }) {
         </Card.Root>
 
         <Box minW={0}>
+          <NameStyle key={"style" + user.id} name={user.username} onCurrent={setStyle} />
           <MinecraftAccount
             key={user.id}
             discordId={user.id}

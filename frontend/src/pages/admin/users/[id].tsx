@@ -1,3 +1,4 @@
+import { NameStyle } from "@/components/name-style";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -98,6 +99,7 @@ export default function AdminUserPage() {
                 </Box>
               ))}
             </Box>
+            <NameStyle key={user.id} admin={user.id} name={user.username} />
           </>
         )}
         <Button
