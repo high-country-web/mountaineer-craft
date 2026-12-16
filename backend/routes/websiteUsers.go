@@ -1,44 +1,35 @@
 package routes
 
 import (
-	"backend/utils"
 	"context"
+	"database/sql"
 	"errors"
 	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 )
 
 const websiteUserPrefix = "website:users:v1:"
 
 // Separate from expiring OAuth sessions. No access tokens or email in this directory.
 func recordWebsiteLogin(ctx context.Context, user discordUser) error {
-	if utils.Rdb == nil {
-		return errors.New("user database unavailable")
-	}
-	now := time.Now().UTC()
-	key := websiteUserPrefix + user.ID
 	avatar := ""
 	if user.Avatar != nil {
 		avatar = *user.Avatar
 	}
-	_, err := utils.Rdb.TxPipelined(ctx, func(p redis.Pipeliner) error {
-		p.HSetNX(ctx, key, "first_login", now.Format(time.RFC3339))
-		p.HSet(ctx, key, "id", user.ID, "username", user.Username, "avatar", avatar, "last_login", now.Format(time.RFC3339))
-		p.HIncrBy(ctx, key, "login_count", 1)
-		p.ZAdd(ctx, websiteUserPrefix+"index", redis.Z{Score: float64(now.UnixMilli()), Member: user.ID})
-		return nil
-	})
+	_, err := websiteDB.ExecContext(ctx, `INSERT INTO website_users(id,username,avatar,first_login,last_login,login_count)
+VALUES($1,$2,$3,now(),now(),1) ON CONFLICT(id) DO UPDATE SET
+username=excluded.username,avatar=excluded.avatar,first_login=coalesce(website_users.first_login,excluded.first_login),
+last_login=excluded.last_login,login_count=website_users.login_count+1`, user.ID, user.Username, avatar)
 	return err
 }
 
 func recordMinecraftLink(ctx context.Context, id, uuid string, checkedAt time.Time) error {
-	if utils.Rdb == nil {
-		return errors.New("user database unavailable")
-	}
-	return utils.Rdb.HSet(ctx, websiteUserPrefix+id, "minecraft_uuid", uuid, "link_checked_at", checkedAt.UTC().Format(time.RFC3339)).Err()
+	_, err := websiteDB.ExecContext(ctx, `INSERT INTO website_users(id,minecraft_uuid,link_checked_at) VALUES($1,$2,$3)
+ON CONFLICT(id) DO UPDATE SET minecraft_uuid=excluded.minecraft_uuid,link_checked_at=excluded.link_checked_at
+WHERE website_users.link_checked_at IS NULL OR website_users.link_checked_at <= excluded.link_checked_at`, id, uuid, checkedAt)
+	return err
 }
 
 type websiteUser struct {
@@ -58,27 +49,33 @@ func websiteUserDetails(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "invalid_user_id"})
 		return
 	}
-	if utils.Rdb == nil {
-		c.JSON(503, gin.H{"error": "users_unavailable"})
-		return
-	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
-	row, err := utils.Rdb.HGetAll(ctx, websiteUserPrefix+id).Result()
+	u, err := scanUser(websiteDB.QueryRowContext(ctx, userQuery+" AND id=$1", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(404, gin.H{"error": "user_not_found"})
+		return
+	}
 	if err != nil {
 		c.JSON(503, gin.H{"error": "users_unavailable"})
 		return
 	}
-	if row["first_login"] == "" {
-		c.JSON(404, gin.H{"error": "user_not_found"})
-		return
-	}
-	c.JSON(200, websiteUserFromRow(row))
+	c.JSON(200, u)
 }
 
-func websiteUserFromRow(row map[string]string) websiteUser {
-	count, _ := strconv.ParseInt(row["login_count"], 10, 64)
-	return websiteUser{ID: row["id"], Username: row["username"], FirstLogin: row["first_login"], LastLogin: row["last_login"], LoginCount: count, MinecraftUUID: row["minecraft_uuid"], LinkCheckedAt: row["link_checked_at"]}
+const userQuery = `SELECT id,username,first_login,last_login,login_count,minecraft_uuid,link_checked_at FROM website_users WHERE first_login IS NOT NULL`
+
+func scanUser(row interface{ Scan(...any) error }) (websiteUser, error) {
+	var u websiteUser
+	var first, last time.Time
+	var checked sql.NullTime
+	err := row.Scan(&u.ID, &u.Username, &first, &last, &u.LoginCount, &u.MinecraftUUID, &checked)
+	u.FirstLogin = first.UTC().Format(time.RFC3339)
+	u.LastLogin = last.UTC().Format(time.RFC3339)
+	if checked.Valid {
+		u.LinkCheckedAt = checked.Time.UTC().Format(time.RFC3339)
+	}
+	return u, err
 }
 
 func websiteUsers(c *gin.Context) {
@@ -88,39 +85,32 @@ func websiteUsers(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "invalid_page"})
 		return
 	}
-	if utils.Rdb == nil {
-		c.JSON(503, gin.H{"error": "users_unavailable"})
-		return
-	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
-	index := websiteUserPrefix + "index"
-	ids, err := utils.Rdb.ZRevRange(ctx, index, int64(page)*50, int64(page)*50+49).Result()
-	if err != nil {
-		c.JSON(503, gin.H{"error": "users_unavailable"})
+	fail := func() { c.JSON(503, gin.H{"error": "users_unavailable"}) }
+	var total int64
+	if websiteDB.QueryRowContext(ctx, "SELECT count(*) FROM website_users WHERE first_login IS NOT NULL").Scan(&total) != nil {
+		fail()
 		return
 	}
-	total, err := utils.Rdb.ZCard(ctx, index).Result()
+	rows, err := websiteDB.QueryContext(ctx, userQuery+" ORDER BY last_login DESC,id DESC LIMIT 50 OFFSET $1", page*50)
 	if err != nil {
-		c.JSON(503, gin.H{"error": "users_unavailable"})
+		fail()
 		return
 	}
-	commands := make([]*redis.MapStringStringCmd, len(ids))
-	if len(ids) > 0 {
-		_, err = utils.Rdb.Pipelined(ctx, func(p redis.Pipeliner) error {
-			for i, id := range ids {
-				commands[i] = p.HGetAll(ctx, websiteUserPrefix+id)
-			}
-			return nil
-		})
+	defer rows.Close()
+	users := make([]websiteUser, 0, 50)
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			fail()
+			return
+		}
+		users = append(users, u)
 	}
-	if err != nil {
-		c.JSON(503, gin.H{"error": "users_unavailable"})
+	if rows.Err() != nil {
+		fail()
 		return
-	}
-	users := make([]websiteUser, 0, len(ids))
-	for _, command := range commands {
-		users = append(users, websiteUserFromRow(command.Val()))
 	}
 	c.JSON(200, gin.H{"users": users, "total": total, "page": page})
 }

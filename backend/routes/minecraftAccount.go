@@ -126,7 +126,7 @@ type minecraftLinkSnapshot struct {
 	CheckedAt time.Time         `json:"checked_at"`
 }
 
-// Cache the verified DiscordSRV snapshot durably across logins and redeploys.
+// Cache the verified DiscordSRV snapshot across logins.
 // Revalidate every five minutes; stale links never authorize an account.
 func (accounts *minecraftAccounts) lookup(ctx context.Context, discordID string) (string, error) {
 	if err := lockProfileContext(ctx, &accounts.mu); err != nil {
@@ -161,7 +161,7 @@ func (accounts *minecraftAccounts) lookup(ctx context.Context, discordID string)
 		if err != nil {
 			return "", err
 		}
-		if err := utils.Rdb.Set(ctx, key, data, 0).Err(); err != nil {
+		if err := utils.Rdb.Set(ctx, key, data, 5*time.Minute).Err(); err != nil {
 			return "", errors.New("account database unavailable")
 		}
 	}

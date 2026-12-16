@@ -2,7 +2,7 @@
 
 GitHub Actions builds the bot and Go backend, pushes both to GHCR, and then
 requests one Coolify deployment, following the Yosef production workflow pattern.
-Coolify runs the prebuilt images and Redis from `compose.production.yaml`.
+Coolify runs the prebuilt images, PostgreSQL and Redis from `compose.production.yaml`.
 The backend image contains both `./backend` and `./worker`. Compose runs them as
 separate services; no additional image or publishing workflow is required.
 The frontend keeps its existing deployment.
@@ -89,12 +89,35 @@ directly instead, route traffic to its HTTPS listener and configure its HTTPS
 domain/certificate rather than forwarding through the external Caddy's HTTP
 upstream. The bot needs no domain or HTTP health check. Redis stays internal.
 
-The backend image includes `GET /health`, which checks Redis. Redis has its own
-health check, and backend startup waits for it. Named volumes preserve Redis
-sessions and the bot's rules-message state/plugin alert history. These are new
-volumes: existing Redis sessions are not migrated, so users will need to sign in
-again after switching the API. Back up volumes normally; deleting the resource's
-volumes would remove this state.
+The backend waits for both database health checks. `GET /health` checks Redis and PostgreSQL.
+Keep `redis-data` for sessions and cooldowns, `postgres-data` for accounts and purchases,
+and `bot-state` for the bot and worker.
+
+### Website database
+
+1. Before deploying, add a strong, unique `POSTGRES_PASSWORD` to the Compose resource.
+   Compose starts PostgreSQL 17 on the internal network. No public port is needed.
+   The password initializes the volume on first boot. Changing it later also requires
+   changing the database role password.
+2. For an upgrade, pause website traffic and stop all old API instances before
+   starting the new API. Include Stripe webhook traffic in the pause and return
+   a temporary failure so deliveries can retry. Back up Redis and verify that the
+   existing `redis-data` volume is attached. An empty Redis starts an empty site.
+3. Deploy once. On first startup the API creates tables and copies account hashes,
+   Minecraft link history, billing mappings and grants from Redis in one transaction.
+   Look for `Website PostgreSQL migration v1 committed`. An error rolls back the
+   import and blocks startup. Correct the problem and restart. The marker in
+   `website_migrations` prevents importing stale records on future starts.
+4. Verify health, admin user counts, a known linked account and existing purchase
+   access before restoring traffic. Check missed webhook deliveries. Keep the Redis
+   backup. The original keys remain unchanged and stop receiving permanent updates.
+   An old API can only be rolled back safely before new writes. After that, reconcile
+   newer data before switching stores.
+5. Schedule daily off-host PostgreSQL backups and test restoring into a separate
+   database. For a custom-format backup, run `pg_dump -U website -d mountaineer -Fc`
+   inside the PostgreSQL service and save stdout as a binary file outside the volume.
+   Restore PostgreSQL before bringing the API up after volume loss. The old Redis
+   copy will be stale.
 
 The internal **worker** service owns manual and nightly backups and storage calculations.
 Set a random 32+ character `WORLD_BACKUP_CONTROL_TOKEN` even when backups are

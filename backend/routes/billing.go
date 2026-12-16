@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"backend/utils"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,68 +15,17 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	stripe "github.com/stripe/stripe-go/v87"
 	"github.com/stripe/stripe-go/v87/webhook"
 )
 
-// Billing records are persistent Redis data, separate from expiring login sessions.
+// Billing records are persistent PostgreSQL data, separate from expiring login sessions.
 type billingStore interface {
 	get(context.Context, string) (string, error)
 	put(context.Context, string, string) error
 	once(context.Context, string, string, time.Duration) (bool, error)
 	unlocked(context.Context, string) (bool, error)
 	grant(context.Context, string, string, bool) error
-}
-
-type redisBillingStore struct{}
-
-func (redisBillingStore) get(ctx context.Context, key string) (string, error) {
-	if utils.Rdb == nil {
-		return "", errors.New("billing store unavailable")
-	}
-	value, err := utils.Rdb.Get(ctx, key).Result()
-	if errors.Is(err, redis.Nil) {
-		return "", nil
-	}
-	return value, err
-}
-func (redisBillingStore) put(ctx context.Context, key, value string) error {
-	if utils.Rdb == nil {
-		return errors.New("billing store unavailable")
-	}
-	return utils.Rdb.Set(ctx, key, value, 0).Err()
-}
-func (redisBillingStore) once(ctx context.Context, key, value string, ttl time.Duration) (bool, error) {
-	if utils.Rdb == nil {
-		return false, errors.New("billing store unavailable")
-	}
-	return utils.Rdb.SetNX(ctx, key, value, ttl).Result()
-}
-func (redisBillingStore) unlocked(ctx context.Context, key string) (bool, error) {
-	if utils.Rdb == nil {
-		return false, errors.New("billing store unavailable")
-	}
-	states, err := utils.Rdb.HVals(ctx, key).Result()
-	for _, state := range states {
-		if state == "paid" {
-			return true, err
-		}
-	}
-	return false, err
-}
-func (redisBillingStore) grant(ctx context.Context, key, session string, paid bool) error {
-	if utils.Rdb == nil {
-		return errors.New("billing store unavailable")
-	}
-	state := "revoked"
-	if paid {
-		state = "paid"
-	}
-	if paid {
-		return utils.Rdb.HSetNX(ctx, key, session, state).Err()
-	}
-	return utils.Rdb.HSet(ctx, key, session, state).Err()
 }
 
 type billingService struct {
@@ -96,7 +44,7 @@ func newBillingService() *billingService {
 		downloadPrice: strings.TrimSpace(os.Getenv("STRIPE_DOWNLOAD_PRICE_ID")),
 		donationPrice: strings.TrimSpace(os.Getenv("STRIPE_DONATION_PRICE_ID")),
 		origin:        strings.TrimRight(strings.TrimSpace(os.Getenv("WEBSITE_URL")), "/"),
-		endpoint:      "https://api.stripe.com/v1", store: redisBillingStore{},
+		endpoint:      "https://api.stripe.com/v1", store: postgresBillingStore{websiteDB},
 		http: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	if b.origin == "" {

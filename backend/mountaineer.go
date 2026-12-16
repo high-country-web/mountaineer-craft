@@ -22,5 +22,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := routes.ConnectWebsiteDB(); err != nil {
+		log.Fatal(err)
+	}
 	routes.Run()
 }

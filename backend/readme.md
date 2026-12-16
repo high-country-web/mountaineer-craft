@@ -1,6 +1,6 @@
 # Backend configuration
 
-Copy `example.env` to `.env` and configure the existing Redis and Discord settings.
+Copy `example.env` to `.env` and configure PostgreSQL via `DATABASE_URL`, Redis and Discord. Use a dedicated database with schema creation privileges. See [the deployment guide](../deploy/COOLIFY.md#website-database) before upgrading.
 
 ## Diagnosing Discord rate limits
 
@@ -28,7 +28,7 @@ does not establish which rate limit was exceeded. See
 
 ## Saved website accounts and Discord joining
 
-The existing Redis database also stores non-expiring `website:users:v1:*`
+PostgreSQL stores permanent `website_users`
 records: Discord ID/name, first and last sign-in, login count, and the last
 verified Minecraft UUID/check time. OAuth tokens remain in separate expiring
 sessions. `GET /admin/users?page=0` lists 50 users at a time, ordered by latest
@@ -42,9 +42,7 @@ Verified DiscordSRV link snapshots are stored in Redis under
 users reuse that snapshot across sessions and backend restarts. Linked accounts
 revalidate within five minutes; missing links revalidate after 30 seconds. An
 expired snapshot must be refreshed successfully before returning a link. Discord
-membership and purchase entitlements are still checked independently. Redis AOF
-and `redis-data` preserve accounts across redeploys; back up that volume and do
-not delete it. Redis should use `maxmemory-policy noeviction`.
+membership and purchase entitlements are still checked independently. New snapshots expire in Redis after five minutes. PostgreSQL retains the last verified link. Redis should use `maxmemory-policy noeviction`.
 
 Website OAuth now requests `guilds.join` along with identity, email, and guild
 access. To enable automatic joining on login, set `DISCORD_OAUTH_BOT_TOKEN` on
@@ -142,13 +140,11 @@ uses the same idempotent fulfillment as the webhook. Full refunds and opened
 disputes revoke that purchase's access; a replay cannot reinstate it. Partial
 refunds do not revoke access. Reinstatement after a won dispute is not automated.
 
-Payment records, Stripe customer IDs, and per-purchase download entitlements use
-non-expiring `billing:v1:test:*` and `billing:v1:live:*` Redis keys, independently
-of expiring Discord sessions. Existing Compose Redis AOF and its persistent
-volume retain these records across redeploys. Keep Redis non-evicting and back up
-this volume: deleting it loses local purchase/customer mappings. Stripe remains
-the external payment record, but automatic recovery from Stripe after volume loss
-is not implemented. Test and live keys must never share entitlements.
+PostgreSQL stores Stripe customer, checkout, payment intent and reversal mappings
+in `billing_records` and per-session access in `download_grants`. Test and live
+records use separate key prefixes. The five-second checkout cooldown uses Redis.
+Back up PostgreSQL regularly. Automatic reconstruction from Stripe is not implemented.
+
 
 After a verified world-download payment, `/support` redirects to `/me/downloads`.
 The library is also linked from the profile and the support page for returning
