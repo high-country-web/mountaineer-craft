@@ -8,6 +8,7 @@ const groups = [
     links: [
       { label: "Getting started", href: "/wiki/getting-started" },
       { label: "Server wiki", href: "/wiki" },
+      { label: "Build catalogue", href: "/builds" },
       { label: "Live world map", href: "https://links.mountaineercraft.net/map" },
     ],
   },

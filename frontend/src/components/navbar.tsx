@@ -77,7 +77,7 @@ export default function Navbar() {
           as="nav"
           aria-label="Main navigation"
           align="center"
-          gap={{ base: "9px", sm: "14px", md: "24px", lg: "32px" }}
+          gap={{ base: "6px", sm: "10px", md: "18px", lg: "22px", xl: "32px" }}
           fontSize={{ base: "12px", md: "13px" }}
           fontWeight="600"
         >
@@ -93,6 +93,15 @@ export default function Navbar() {
           <Link asChild color={inPlayers ? "#ffcc00" : "#cccccc"} _hover={{ color: "#ffcc00" }}>
             <NextLink href="/players" aria-current={inPlayers ? "page" : undefined}>
               Players
+            </NextLink>
+          </Link>
+          <Link
+            asChild
+            color={pathname === "/builds" ? "#ffcc00" : "#cccccc"}
+            _hover={{ color: "#ffcc00" }}
+          >
+            <NextLink href="/builds" aria-current={pathname === "/builds" ? "page" : undefined}>
+              Builds
             </NextLink>
           </Link>
           <Link asChild color={inWiki ? "#ffcc00" : "#cccccc"} _hover={{ color: "#ffcc00" }}>

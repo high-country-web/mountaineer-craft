@@ -5,6 +5,7 @@ import { LuArrowLeft } from "react-icons/lu";
 import { PlayersLayout, PlayerSkin, PlayersUnavailable } from "@/components/players";
 import { isPlayerSlug, playerDate, playtime, type Player } from "@/lib/players";
 import { fetchPlayers } from "@/lib/players-server";
+import { buildsByPlayer } from "@/lib/builds";
 
 export const getServerSideProps: GetServerSideProps<{
   player: Player | null;
@@ -23,6 +24,7 @@ export default function PlayerPage({
   player,
   slug,
 }: InferGetServerSidePropsType<typeof getServerSideProps>) {
+  const projects = buildsByPlayer(slug);
   const stats = player
     ? [
         { label: "Active playtime", value: playtime(player.active_playtime) },
@@ -150,6 +152,20 @@ export default function PlayerPage({
               </Text>
             </Box>
           </Grid>
+          {projects.length > 0 && (
+            <Box mt={8}>
+              <Heading as="h2" mb={3}>
+                Builds
+              </Heading>
+              <Flex gap={4} wrap="wrap">
+                {projects.map(({ id, title }) => (
+                  <Link key={id} asChild color="#ffcc00">
+                    <NextLink href={`/builds#${id}`}>{title}</NextLink>
+                  </Link>
+                ))}
+              </Flex>
+            </Box>
+          )}
         </>
       )}
     </PlayersLayout>
