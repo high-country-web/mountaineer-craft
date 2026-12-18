@@ -14,16 +14,6 @@ func TestNightlyRetention(t *testing.T) {
 			t.Errorf("%s cutoff %s, want %s", today, retentionCutoff(day), want)
 		}
 	}
-	const prefix = "worlds/mountaineer-nightly/"
-	for key, want := range map[string]bool{
-		prefix + "2026-11-13.zip": true, prefix + "2026-10-31.zip": true, prefix + "2026-11-14.zip": false,
-		prefix + "2026-12-13.zip": false, prefix + "2026-02-30.zip": false, prefix + "manual.zip": false,
-		"worlds/mountaineer-latest.zip": false, "worlds/2026-11-13.zip": false, prefix + "2026-11-13.zip.bak": false,
-	} {
-		if expiredNightly(key, prefix, "2026-11-13") != want {
-			t.Errorf("unexpected retention for %s", key)
-		}
-	}
 }
 
 type livePanel struct {
@@ -33,21 +23,18 @@ type livePanel struct {
 
 func (p livePanel) request(_ context.Context, route, method string, _ any, out any) error {
 	reply := map[string]string{
-		"GET /files/list?directory=%2F": `{"data":[{"attributes":{"name":"world"}}]}`,
-		"GET ":                          `{"attributes":{"feature_limits":{"backups":2}}}`,
-		"GET /backups":                  `{"meta":{"backup_count":0}}`,
-		"GET /resources":                `{"attributes":{"current_state":"running"}}`,
-		"POST /backups":                 `{"attributes":{"uuid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}}`,
+		"GET /files/list?directory=%2F":                     `{"data":[{"attributes":{"name":"world"}}]}`,
+		"GET /backups/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa": `{"attributes":{"uuid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","is_successful":true,"completed_at":"2026-12-13T07:05:00Z"}}`,
+		"GET ":           `{"attributes":{"feature_limits":{"backups":2}}}`,
+		"GET /backups":   `{"meta":{"backup_count":0}}`,
+		"GET /resources": `{"attributes":{"current_state":"running"}}`,
+		"POST /backups":  `{"attributes":{"uuid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}}`,
 	}[method+" "+route]
 	if reply == "" {
 		p.t.Fatalf("unexpected Panel request %s %s", method, route)
 	}
 	return json.Unmarshal([]byte(reply), out)
 }
-
-type checkedStore struct{ archiveStore }
-
-func (checkedStore) check(context.Context) error { return nil }
 
 func TestLiveNightly(t *testing.T) {
 	zone, err := time.LoadLocation("America/New_York")
@@ -56,7 +43,7 @@ func TestLiveNightly(t *testing.T) {
 	}
 	c := Config{Enabled: true, Directory: t.TempDir(), NightlyTime: "02:00", Zone: zone, Folders: []string{"world"}}
 	now := time.Date(2026, 12, 13, 6, 59, 0, 0, time.UTC)
-	b := &Backup{c: c, now: func() time.Time { return now }, queue: make(chan struct{}, 1), panel: livePanel{t: t}, store: checkedStore{}}
+	b := &Backup{c: c, now: func() time.Time { return now }, queue: make(chan struct{}, 1), panel: livePanel{t: t}, store: nil}
 	if _, status, _ := b.Start(true); status != 204 {
 		t.Fatal("early capture")
 	}
@@ -72,10 +59,50 @@ func TestLiveNightly(t *testing.T) {
 		t.Fatal(saved, err)
 	}
 	restored := &Backup{c: c, state: saved, now: b.now, queue: make(chan struct{}, 1)}
+	restored.panel = b.panel
+	restored.maintain(context.Background())
+	saved, err = loadBackupState(c)
+	if err != nil || saved.Status != "retained" || saved.LastSuccess != nil || len(saved.Retained) != 1 || restored.hasWork() {
+		t.Fatal(saved, err)
+	}
 	if _, status, _ := restored.Start(true); status != 204 {
 		t.Fatal("duplicate nightly")
 	}
 	if _, status, _ := restored.Start(false); status != 202 || restored.state.NightlyDate != "" || restored.state.LastNightlyDate != "2026-12-13" {
 		t.Fatal("manual backup changed schedule")
+	}
+}
+
+type rotationPanel struct {
+	panelAPI
+	t       *testing.T
+	deleted string
+}
+
+func (p *rotationPanel) request(_ context.Context, route, method string, _ any, out any) error {
+	id := route[len("/backups/"):]
+	if method == "DELETE" {
+		if p.deleted != "" {
+			p.t.Fatal("multiple deletions")
+		}
+		p.deleted = id
+		return nil
+	}
+	return json.Unmarshal([]byte(`{"attributes":{"uuid":"`+id+`","name":"world-download-`+id+`","is_successful":true,"completed_at":"2026-11-13T07:00:00Z","is_locked":`+map[bool]string{true: "true", false: "false"}[id[0] == 'b']+`}}`), out)
+}
+
+func TestRotatePanelBackups(t *testing.T) {
+	const expired = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	const locked = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+	const recent = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	p := &rotationPanel{t: t}
+	b := Backup{panel: p, state: backupState{NightlyDate: "2026-12-13", Retained: map[string]retainedBackup{
+		expired: {"2026-11-13", "world-download-" + expired},
+		locked:  {"2026-11-12", "world-download-" + locked},
+		recent:  {"2026-11-14", "world-download-" + recent},
+	}}}
+	b.pruneNightlies(context.Background())
+	if p.deleted != expired || len(b.state.Retained) != 2 {
+		t.Fatal(p.deleted, b.state.Retained)
 	}
 }

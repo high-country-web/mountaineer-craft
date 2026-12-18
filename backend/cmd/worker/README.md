@@ -34,7 +34,8 @@ Internal endpoints require `Authorization: Bearer <control token>` except for
 Manual and nightly backups run while Minecraft stays online. The worker polls
 accepted Panel backups every minute and resumes publication after interruptions.
 Live archives can include changes made during capture. Nightly runs default to
-02:00 Eastern and retain one calendar month of dated R2 copies. Set
+02:00 Eastern and retain one calendar month of archives on the Panel's backup storage.
+Only manual publication replaces the paid ZIP in R2. Set
 `WORLD_BACKUP_TIME=off` for manual backups only. See the linked deployment guide.
 Errors and timestamps persist in
 `world-backup/state.json` and are visible to administrators. Credentials and

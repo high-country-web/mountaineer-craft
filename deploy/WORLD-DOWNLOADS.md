@@ -1,7 +1,7 @@
 # World downloads
 
-The Go worker creates a world-only ZIP on a schedule or when an administrator starts a backup
-from `/admin/world-downloads`, using the Pterodactyl Client API. It then replaces `mountaineer-latest.zip` in a private R2 bucket. No SSH
+The Go worker keeps scheduled world backups in Pterodactyl. When an administrator starts a backup
+from `/admin/world-downloads`, the worker converts the Panel archive to a ZIP and replaces `mountaineer-latest.zip` in a private R2 bucket. No SSH
 access is needed. This job is disabled by default.
 
 ## Configure Coolify
@@ -46,14 +46,16 @@ date at or after `WORLD_BACKUP_TIME` (default 02:00 in America/New_York).
 A late startup or busy worker catches up the same day. Set `WORLD_BACKUP_TIME=off`
 to keep only the manual action. Check existing Panel schedules to avoid duplicate jobs.
 
-Nightly runs upload the ZIP twice, first to `mountaineer-nightly/YYYY-MM-DD.zip`
-under the configured R2 prefix and then to `mountaineer-latest.zip`. Reserve
-storage for about a month of ZIPs plus the latest copy. The member library excludes
-the nightly directory. After both uploads succeed the worker removes dated ZIPs
-in that directory through the same date last month, inclusive. December 13 removes
-November 13 and any older missed dates. The cutoff clamps to the previous month's
-last day when needed. Cleanup errors are logged and retried on the next successful
-nightly run. Manual uploads replace only the latest copy.
+Nightly runs keep the native archive on Pterodactyl's configured backup storage.
+Verify that the Panel uses your NAS S3 bucket. Scheduled jobs never contact R2.
+Only a manual publication updates the paid ZIP. After each successful nightly
+capture, the worker removes its recorded Panel backups through the same date
+last month, clamped to month end. Locked or renamed archives are skipped.
+Allow 32 Panel slots for rotation plus space for unrelated and protected backups.
+A full Panel stops new captures. Preserve worker state to retain the rotation history.
+
+Older R2 objects under `mountaineer-nightly/` remain private and may still incur
+storage charges. Review and migrate or remove those copies separately.
 
 The existing `PTERODACTYL_PANEL_URL`, `PTERODACTYL_MINECRAFT_SERVER_ID` (short
 8-character ID), and `PTERODACTYL_CLIENT_API_KEY` settings are shared with the
@@ -78,7 +80,7 @@ enough free disk space for that file plus headroom. R2 uploads use sequential 64
 
 ## Backup sequence and recovery
 
-The worker checks R2, world folders, a free Panel slot and the running server.
+For manual publication, the worker checks R2, world folders, a free Panel slot and the running server.
 It requests a live Panel backup without announcements or power changes, polls
 for completion, converts the archive to a ZIP and uploads it to R2. World files
 can change during capture, so this is not a point-in-time snapshot. The worker

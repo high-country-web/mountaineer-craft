@@ -84,7 +84,7 @@ func NewBackup(c Config) (*Backup, error) {
 	case b.pendingPublication():
 		b.progress.Phase = "recovering"
 		b.progress.Message = "Resuming the accepted Panel backup."
-	case s.Status == "published":
+	case s.Status == "published" || s.Status == "retained":
 		b.progress.Phase = "complete"
 	case s.LastError != "" || s.Status == "failed":
 		b.progress.Phase = "failed"
@@ -217,7 +217,7 @@ func (b *Backup) updateDetails(change func(*BackupDetails)) {
 }
 
 var phaseMessages = map[string]string{
-	"checking":        "Checking the server, world folders and R2 storage.",
+	"checking":        "Checking the server, world folders and backup storage.",
 	"starting_backup": "Asking the Panel to start the world backup.",
 	"restarting":      "Recovering Minecraft from a previous shutdown.",
 	"waiting_backup":  "Waiting for the Panel backup to finish. Its status is checked once per minute.",
@@ -225,7 +225,7 @@ var phaseMessages = map[string]string{
 	"uploading":       "Uploading the ZIP to R2. The existing download remains available until upload finishes.",
 	"cleaning":        "Removing this attempt's temporary Panel backup and local ZIP.",
 	"complete":        "The fresh world download is published and temporary files have been cleaned up.",
-	"failed":          "This attempt could not be published. Review the error and recovery status below.",
+	"failed":          "The backup attempt failed. Review the error and recovery status below.",
 	"interrupted":     "An earlier attempt was interrupted; recovery and cleanup are complete.",
 }
 
@@ -238,6 +238,9 @@ func (b *Backup) phase(phase string) error {
 			d.PhaseStartedAt = &now
 		}
 		d.Message = phaseMessages[phase]
+		if phase == "complete" && b.state.Status == "retained" {
+			d.Message = "Nightly backup saved in Pterodactyl. The paid download is unchanged."
+		}
 		if changed {
 			d.Events = append(d.Events, BackupEvent{At: now, Message: d.Message})
 			if len(d.Events) > 24 {
@@ -286,7 +289,7 @@ func (b *Backup) errorDetails(err error) string {
 func (b *Backup) recordFailure(err error) {
 	detail := b.errorDetails(fmt.Errorf("during %s: %w", b.state.Phase, err))
 	// An accepted archive or completed upload must survive recoverable failures.
-	retry := b.pendingPublication() || b.state.Status == "published"
+	retry := b.state.Status == "retained" || b.pendingPublication() || b.state.Status == "published"
 	if !retry {
 		b.state.Status, b.state.Phase = "failed", "failed"
 	}
@@ -407,7 +410,19 @@ func (b *Backup) advance(ctx context.Context) error {
 				return err
 			}
 		}
-		if err := b.publishBackup(ctx); err != nil {
+		if b.state.NightlyDate != "" {
+			// Detach the completed archive from temporary cleanup, including resumed jobs.
+			if b.state.Retained == nil {
+				b.state.Retained = make(map[string]retainedBackup)
+			}
+			b.state.Retained[b.state.BackupID] = retainedBackup{Date: b.state.NightlyDate, Name: b.state.BackupName}
+			b.state.BackupID, b.state.BackupName, b.state.Status = "", "", "retained"
+			b.clearRetry()
+			if err := saveBackupState(b.c, b.state); err != nil {
+				return err
+			}
+			b.pruneNightlies(ctx)
+		} else if err := b.publishBackup(ctx); err != nil {
 			return err
 		}
 	}
@@ -427,7 +442,7 @@ func (b *Backup) advance(ctx context.Context) error {
 		return err
 	}
 	b.updateDetails(func(d *BackupDetails) { d.NextCheckAt = nil; d.Retrying = false })
-	if b.state.Status == "published" {
+	if b.state.Status == "published" || b.state.Status == "retained" {
 		b.clearRetry()
 		return b.phase("complete")
 	}
@@ -647,8 +662,10 @@ func (b *Backup) worldIgnores(ctx context.Context) (string, error) {
 func (b *Backup) preflight(ctx context.Context) (string, error) {
 	check, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	if err := b.store.check(check); err != nil {
-		return "", err
+	if b.state.NightlyDate == "" {
+		if err := b.store.check(check); err != nil {
+			return "", err
+		}
 	}
 	ignored, err := b.worldIgnores(ctx)
 	if err != nil {
@@ -785,7 +802,7 @@ func (b *Backup) publishBackup(ctx context.Context) (err error) {
 	if err = b.phase("uploading"); err != nil {
 		return err
 	}
-	if err = b.store.upload(publish, zipPath, b.state.NightlyDate, func(done, total int64) {
+	if err = b.store.upload(publish, zipPath, func(done, total int64) {
 		b.updateDetails(func(d *BackupDetails) { d.TransferredBytes = done; d.TotalBytes = total })
 	}); err != nil {
 		return err
@@ -801,4 +818,42 @@ func (b *Backup) publishBackup(ctx context.Context) (err error) {
 	}
 	log.Print("[INFO] World ZIP published; latest download replaced successfully")
 	return nil
+}
+
+// Clamp to the last day of the preceding month when that day doesn't exist.
+func retentionCutoff(day time.Time) string {
+	last := time.Date(day.Year(), day.Month(), 0, 0, 0, 0, 0, time.UTC)
+	return last.AddDate(0, 0, min(day.Day(), last.Day())-last.Day()).Format(time.DateOnly)
+}
+
+type retainedBackup struct {
+	Date string `json:"date"`
+	Name string `json:"name"`
+}
+
+// Only rotate archives recorded by this worker, after a successful replacement.
+func (b *Backup) pruneNightlies(ctx context.Context) {
+	day, err := time.Parse(time.DateOnly, b.state.NightlyDate)
+	if err != nil {
+		return
+	}
+	cutoff := retentionCutoff(day)
+	for id, entry := range b.state.Retained {
+		if _, err := time.Parse(time.DateOnly, entry.Date); err != nil || entry.Date > cutoff || !uuidPattern.MatchString(id) || !stringsBackupName(entry.Name) {
+			continue
+		}
+		details, err := backupDetails(ctx, b.panel, id)
+		if err == nil {
+			if details.Name != entry.Name || details.Locked || details.CompletedAt == nil || !details.Successful {
+				continue
+			}
+			err = b.panel.request(ctx, "/backups/"+id, "DELETE", nil, nil)
+		}
+		var pe *panelError
+		if err != nil && !(errors.As(err, &pe) && pe.status == 404) {
+			log.Printf("[WARN] Unable to rotate Panel backup %s, retrying next nightly run", id)
+			continue
+		}
+		delete(b.state.Retained, id)
+	}
 }

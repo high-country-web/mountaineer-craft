@@ -120,6 +120,7 @@ func (p *panelHTTP) download(ctx context.Context, id string) (io.ReadCloser, err
 }
 
 type panelBackup struct {
+	Locked      bool       `json:"is_locked"`
 	UUID        string     `json:"uuid"`
 	Name        string     `json:"name"`
 	CompletedAt *time.Time `json:"completed_at"`

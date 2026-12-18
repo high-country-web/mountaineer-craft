@@ -348,8 +348,8 @@ export default function AdminWorldBackupCard() {
         World downloads
       </Heading>
       <Text color="#bbbbbb" lineHeight="1.8" mb={3}>
-        Minecraft stays online while the Panel backs up the world. The worker checks every minute,
-        then prepares the ZIP and uploads it to Cloudflare R2.
+        Minecraft stays online during backups. Nightly backups stay in Pterodactyl. Starting a
+        manual backup here replaces the paid download ZIP in Cloudflare R2.
       </Text>
       <Box mb={5} p={3} bg="#ffcc0008" borderLeft="2px solid #ffcc0060">
         <Text fontSize="13px" color="#c9c0a1" lineHeight="1.7">
